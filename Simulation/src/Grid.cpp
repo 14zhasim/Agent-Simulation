@@ -35,8 +35,8 @@ coords Grid::getRandomGroundTile(std::mt19937 &rand_gen)
 {
   if (std::count(landTiles.begin(), landTiles.end(), LandType::Ground) == 0)
     throw std::runtime_error("No ground tiles to return!");
-  std::normal_distribution<float> x_coord(0, size_x);
-  std::normal_distribution<float> y_coord(0, size_y);
+  std::uniform_int_distribution<int> x_coord(0, size_x);
+  std::uniform_int_distribution<int> y_coord(0, size_y);
 
   coords tile;
   do
