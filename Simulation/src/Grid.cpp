@@ -1,4 +1,5 @@
 #include "Grid.hpp"
+
 #include "utils.hpp"
 
 /**
@@ -6,71 +7,64 @@
  *
  * @param size_x,size_y x and y dimenstions of the Gris
  */
-Grid::Grid(size_t size_x, size_t size_y) : size_x(size_x), size_y(size_y)
-{
-
-  // Initialise land tiles
-  for (unsigned int i = 0; i < size_x * size_y; i++)
-  {
-    landTiles.push_back(LandType::Ground);
-  }
-
-  // Define other member variables
-  moveVector = {coords(-1, 0), coords(1, 0), coords(0, -1), coords(0, 1)};
+Grid::Grid(size_t size_x, size_t size_y, int regrow_delay)
+    : size_x(size_x), size_y(size_y), regrow_delay_(regrow_delay) {
+    cells.resize(size_x * size_y, {LandType::Ground, -1});
+    moveVector = {{coords(-1, 0), coords(1, 0), coords(0, -1), coords(0, 1)}};
 };
 
-void Grid::placeNTiles(size_t nTiles, LandType tileType, std::mt19937 &rand_gen)
-{
-  // Check there are enough Ground tiles to overwrite
-  if (std::count(landTiles.begin(), landTiles.end(), LandType::Ground) < nTiles)
-    throw std::out_of_range("Requesting more tiles than are available on the map");
+void Grid::placeNTiles(size_t nTiles, LandType landType, std::mt19937& rand_gen) {
+    // Check there are enough Ground tiles to overwrite
+    if (static_cast<size_t>(std::count_if(cells.begin(), cells.end(), [](const Cell& c) {
+            return c.type == LandType::Ground;
+        })) < nTiles) {
+        throw std::out_of_range("Requesting more tiles than are available on the map");
+    }
 
-  for (size_t i = 0; i < nTiles; i++)
-  {
-    setLandTypeAt(getRandomGroundTile(rand_gen), tileType);
-  }
+    for (size_t i = 0; i < nTiles; i++) {
+        setLandTypeAt(getRandomGroundTile(rand_gen), landType);
+    }
 };
 
-coords Grid::getRandomGroundTile(std::mt19937 &rand_gen)
-{
-  if (std::count(landTiles.begin(), landTiles.end(), LandType::Ground) == 0)
-    throw std::runtime_error("No ground tiles to return!");
-  std::uniform_int_distribution<int> x_coord(0, size_x-1);
-  std::uniform_int_distribution<int> y_coord(0, size_y-1);
+coords Grid::getRandomGroundTile(std::mt19937& rand_gen) {
+    if (std::none_of(cells.begin(), cells.end(),
+                     [](const Cell& c) { return c.type == LandType::Ground; })) {
+        throw std::runtime_error("No ground tiles to return!");
+    }
+    // size_x/size_y are size_t (unsigned) but uniform_int_distribution needs int
+    // (signed). static_cast makes the narrowing conversion explicit; otherwise,
+    // the compiler silently converts and clang-tidy flags undefined behaviour if
+    // the value ever exceeds INT_MAX.
+    std::uniform_int_distribution<int> x_coord(0, static_cast<int>(size_x - 1));
+    std::uniform_int_distribution<int> y_coord(0, static_cast<int>(size_y - 1));
 
-  coords tile;
-  do
-  {
-    tile.first = x_coord(rand_gen);
-    tile.second = y_coord(rand_gen);
-  } while (getLandTypeAt(tile) != LandType::Ground);
+    coords tile;
+    do {
+        tile.first = x_coord(rand_gen);
+        tile.second = y_coord(rand_gen);
+    } while (getLandTypeAt(tile) != LandType::Ground);
 
-  return tile;
+    return tile;
 };
 
-int Grid::getTotalRabbitsAt(coords location)
-{
-  // To be filled in
-  return 0;
+int Grid::getTotalRabbitsAt(coords location) const {
+    // To be filled in
+    return 0;
 }
 
-int Grid::getTotalFoxesAt(coords location)
-{
-  // To be filled in
-  return 0;
+int Grid::getTotalFoxesAt(coords location) const {
+    // To be filled in
+    return 0;
 }
 
-int Grid::coordToIndex(coords location)
-{
-  if (!isInBounds(location))
-    throw std::out_of_range("Location outside of bounds cannot be converted to index");
-  return location.first + size_x * location.second;
+size_t Grid::coordToIndex(coords location) const {
+    if (!isInBounds(location)) {
+        throw std::out_of_range("Location outside of bounds cannot be converted to index");
+    }
+    return static_cast<size_t>(location.first) + size_x * static_cast<size_t>(location.second);
 };
 
-LandType Grid::getLandTypeAt(coords location)
-{
-  return landTiles[coordToIndex(location)];
-};
+LandType Grid::getLandTypeAt(coords location) const { return cells[coordToIndex(location)].type; };
 
 /**
  * @brief Set the land type of a given location
@@ -78,98 +72,139 @@ LandType Grid::getLandTypeAt(coords location)
  * @param location Location to place land tile
  * @param landType LandType of tile to place
  */
-void Grid::setLandTypeAt(coords location, LandType landType)
-{
-  landTiles[coordToIndex(location)] = landType;
+void Grid::setLandTypeAt(coords location, LandType landType) {
+    size_t idx = coordToIndex(location);
+    LandType old_type = cells[idx].type;
+
+    // Maintain grass counter; ensures  counter is always correct when landTypes of each
+    // cell change without needing separate tracking of grass count.
+    if (old_type == LandType::Grass && landType != LandType::Grass) {
+        available_grass_--;
+    }
+    if (landType == LandType::Grass && old_type != LandType::Grass) {
+        available_grass_++;
+    }
+
+    cells[idx].type = landType;
+    cells[idx].regrowth_timer = -1;  // reset timer on any type change
 };
 
-coords Grid::plotNextMove(coords start, coords end, std::vector<LandType> forbiddenTypes, bool moveTowards)
-{
-  // Return the next viable point to move to, given a starting and ending co-ordrinate and any forbidden tile types.
-  if (start == end)
-    return start;
-  std::vector<coords> legalMoves = getLegalMoves(start, forbiddenTypes);
-  // If there are no legal moves, don't move
-  if (legalMoves.size() == 0)
-    return start;
-
-  // Calculate the vector of ideal movement to the target
-  coords idealVector = coords(end.first - start.first, end.second - start.second);
-
-  // Set up return value and value criterion
-  coords bestDirection;
-  float minimumAngle = 100.;
-  if (!moveTowards)
-    minimumAngle = 0.;
-
-  // Iterate over our legal moves and find the closest to the ideal
-  for (auto &move : legalMoves)
-  {
-    // Calculate the movement vector, and check the angle against the ideal
-    coords candidateDirection(move.first - start.first, move.second - start.second);
-    float angle = utils::angleCalc(idealVector, candidateDirection);
-    if (angle < minimumAngle == moveTowards)
-    {
-      minimumAngle = angle;
-      bestDirection = move;
+void Grid::mark_grass_eaten(coords location) {
+    if (getLandTypeAt(location) != LandType::Grass) {
+        throw std::invalid_argument("Cannot eat non-grass tile");
     }
-  }
+    // setLandTypeAt handles counter decrement and resets timer to -1.
+    setLandTypeAt(location, LandType::Ground);
+    // Set timer after setLandTypeAt because setLandTypeAt resets timer to -1.
+    cells[coordToIndex(location)].regrowth_timer = regrow_delay_;
+}
 
-  return bestDirection;
-
-}; // end plotNextMove
-
-std::vector<coords> Grid::getLegalMoves(coords location, std::vector<LandType> forbiddenTypes)
-{
-  // Return a vector of legal moves from a given position, given a set of forbidden land types
-  std::vector<coords> legalMoves;
-  for (auto &move : moveVector)
-  {
-    coords locationCandidate = coords(location.first + move.first, location.second + move.second);
-    if (isLegalLocation(locationCandidate, forbiddenTypes))
-      legalMoves.push_back(locationCandidate);
-  }
-  return legalMoves;
-}; // end getLegalMoves
-
-bool Grid::isLegalLocation(coords location, std::vector<LandType> forbiddenTypes)
-{
-  return (isInBounds(location) && std::find(forbiddenTypes.begin(), forbiddenTypes.end(), getLandTypeAt(location)) == forbiddenTypes.end());
-
-}; // end isLegalLocation
-
-bool Grid::isInBounds(coords location)
-{
-  return (location.first >= 0 && location.first < size_x && location.second >= 0 && location.second < size_y);
-}; // end isInBounds
-
-void Grid::printGrid()
-{
-  for (int j = 0; j < size_y; j++)
-  {
-    // print the number of animals in each cell
-    std::cout << std::setfill(' ');
-    for (int i = 0; i < size_x; i++)
-    {
-      int nRabbits = getTotalRabbitsAt(coords(i, j));
-      if (nRabbits)
-        std::cout << "\033[97m" << std::setw(2) << nRabbits;
-      else
-        std::cout << "  ";
-      int nFoxes = getTotalFoxesAt(coords(i, j));
-      if (nFoxes)
-        std::cout << "\033[91m" << std::setw(2) << nFoxes;
-      else
-        std::cout << "  ";
+void Grid::step() {
+    // Bypasses setLandTypeAt intentionally; setLandTypeAt would reset the
+    // regrowth timer we're decrementing. This is the one justified exception
+    // to the setLandTypeAt choke-point rule. Counter managed manually here.
+    for (auto& cell : cells) {
+        if (cell.regrowth_timer > 0) {
+            cell.regrowth_timer--;
+            if (cell.regrowth_timer == 0) {
+                cell.type = LandType::Grass;
+                cell.regrowth_timer = -1;
+                available_grass_++;
+            }
+        }
     }
-    std::cout << std::setfill(' ') << "\033[0m" << "\n";
-    // Now print the corresponding land tiles in the next row
-    for (int i = 0; i < size_x; i++)
-    {
-      utils::printLandTile(getLandTypeAt(coords(i, j)));
-    }
-    std::cout << "\n";
-  }
-  std::cout << std::endl; // Flush output at end
+}
 
-}; // end printGrid
+coords Grid::plotNextMove(coords start, coords end, const std::vector<LandType>& forbiddenTypes,
+                          bool moveTowards) const {
+    // Return the next viable point to move to, given a starting and ending co-ordrinate and any
+    // forbidden tile types.
+    if (start == end) {
+        return start;
+    }
+    std::vector<coords> legalMoves = getLegalMoves(start, forbiddenTypes);
+    // If there are no legal moves, don't move
+    if (legalMoves.empty()) {
+        return start;
+    }
+
+    // Calculate the vector of ideal movement to the target
+    coords idealVector = coords(end.first - start.first, end.second - start.second);
+
+    // Set up return value and value criterion
+    coords bestDirection;
+    float minimumAngle = 100.;
+    if (!moveTowards) {
+        minimumAngle = 0.;
+    }
+
+    // Iterate over our legal moves and find the closest to the ideal
+    for (auto& move : legalMoves) {
+        // Calculate the movement vector, and check the angle against the ideal
+        coords candidateDirection(move.first - start.first, move.second - start.second);
+        float angle = utils::angleCalc(idealVector, candidateDirection);
+        if (angle < minimumAngle == moveTowards) {
+            minimumAngle = angle;
+            bestDirection = move;
+        }
+    }
+
+    return bestDirection;
+
+};  // end plotNextMove
+
+std::vector<coords> Grid::getLegalMoves(coords location,
+                                        const std::vector<LandType>& forbiddenTypes) const {
+    // Return a vector of legal moves from a given position, given a set of forbidden land types
+    std::vector<coords> legalMoves;
+    for (auto& move : moveVector) {
+        coords locationCandidate =
+            coords(location.first + move.first, location.second + move.second);
+        if (isLegalLocation(locationCandidate, forbiddenTypes)) {
+            legalMoves.push_back(locationCandidate);
+        }
+    }
+    return legalMoves;
+};  // end getLegalMoves
+
+bool Grid::isLegalLocation(coords location, const std::vector<LandType>& forbiddenTypes) const {
+    return (isInBounds(location) && std::find(forbiddenTypes.begin(), forbiddenTypes.end(),
+                                              getLandTypeAt(location)) == forbiddenTypes.end());
+
+};  // end isLegalLocation
+
+bool Grid::isInBounds(coords location) const {
+    return (location.first >= 0 && location.first < size_x && location.second >= 0 &&
+            location.second < size_y);
+};  // end isInBounds
+
+void Grid::printGrid() const {
+    for (int j = 0; j < static_cast<int>(size_y); j++) {
+        // print the number of animals in each cell
+        std::cout << std::setfill(' ');
+        for (int i = 0; i < static_cast<int>(size_x); i++) {
+            int nRabbits = getTotalRabbitsAt(coords(i, j));
+            // changed starter code to != 0 rather than if(nRabbits), to avoid clang-tidy warning
+            if (nRabbits != 0) {
+                std::cout << "\033[97m" << std::setw(2) << nRabbits;
+            } else {
+                std::cout << "  ";
+            }
+            int nFoxes = getTotalFoxesAt(coords(i, j));
+            if (nFoxes != 0) {
+                std::cout << "\033[91m" << std::setw(2) << nFoxes;
+            } else {
+                std::cout << "  ";
+            }
+        }
+        std::cout << std::setfill(' ') << "\033[0m"
+                  << "\n";
+        // Now print the corresponding land tiles in the next row
+        for (int i = 0; i < static_cast<int>(size_x); i++) {
+            utils::printLandTile(getLandTypeAt(coords(i, j)));
+        }
+        std::cout << "\n";
+    }
+    std::cout << std::endl;  // Flush output at end
+
+};  // end printGrid
