@@ -1,0 +1,21 @@
+# Enabled check families: Google style, modern C++, performance, readability,
+# common bugs, and C++ Core Guidelines.
+Checks: >
+  google-*,
+  modernize-*,
+  performance-*,
+  readability-*,
+  bugprone-*,
+  cppcoreguidelines-*,
+  # Trailing return types (auto f() -> int) hurt readability for no benefit here
+  -modernize-use-trailing-return-type,
+  # Magic-number warnings are too noisy for simulation constants (grid sizes,
+  # probabilities, etc.). Both checks flag the same thing under different names.
+  -readability-magic-numbers,
+  -cppcoreguidelines-avoid-magic-numbers,
+  # We enforce our own naming convention (snake_case functions, PascalCase
+  # classes) via code review rather than clang-tidy's regex-based checker.
+  -readability-identifier-naming
+WarningsAsErrors: ''
+# Lint project headers too, not just source files
+HeaderFilterRegex: '.*'
