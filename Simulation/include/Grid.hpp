@@ -1,145 +1,180 @@
 #pragma once
 
-#include <iostream>
 #include <algorithm>
+#include <array>
 #include <iomanip>
-#include <stdexcept>
+#include <iostream>
 #include <random>
+#include <stdexcept>
 
-typedef std::pair<int, int> coords;
+using coords = std::pair<int, int>;
 
-enum struct LandType
-{
-  Ground,
-  Water,
-  Bush,
-  Food
-}; // end enum struct LandType
+enum struct LandType { Ground, Water, Bush, Grass };  // end enum struct LandType
 
-class Grid
-{
+class Grid {
+   public:
+    Grid(size_t x, size_t y, int regrow_delay = 1000);
 
-public:
-  Grid(size_t x, size_t y);
+    // Utility methods
+    /**
+     * @brief Return the land type at a given coordinate
+     *
+     * @param location The location to check
+     * @returns LandType of the given tile
+     */
+    LandType getLandTypeAt(coords location) const;
 
-  // Utility methods
-  /**
-   * @brief Return the land type at a given coordinate
-   *
-   * @param location The location to check
-   * @returns LandType of the given tile
-   */
-  LandType getLandTypeAt(coords location);
+    /**
+     * @brief Set the land type of a given location
+     *
+     * @param location Location to place land tile
+     * @param landType LandType of tile to place
+     */
+    void setLandTypeAt(coords location, LandType landType);
 
-  /**
-   * @brief Set the land type of a given location
-   *
-   * @param location Location to place land tile
-   * @param landType LandType of tile to place
-   */
-  void setLandTypeAt(coords location, LandType landType);
+    /**
+     * @brief Return the number of grass tiles currently available (not eaten).
+     * O(1); maintained as a running counter by setLandTypeAt and step().
+     *
+     * [[nodiscard]] tells the compiler to warn if the caller ignores the return
+     * value, since calling a getter without using the result is almost certainly
+     * a mistake.
+     */
+    [[nodiscard]] inline std::size_t count_available_grass() const { return available_grass_; }
 
-  /**
-   * Print the current state of the grid
-   */
-  void printGrid();
+    /**
+     * @brief Mark a grass tile as eaten. Sets type to Ground and starts regrowth timer.
+     *
+     * @param location The tile to eat
+     * @throws std::invalid_argument if the tile at location is not Grass
+     */
+    void mark_grass_eaten(coords location);
 
-  /**
-   * @brief Get the number of rabbits occupying a given tile
-   *
-   * @param location
-   * @return int
-   */
-  int getTotalRabbitsAt(coords location);
+    /**
+     * @brief Advance grid state by one tick. Decrements regrowth timers and
+     * regrows grass when timers reach zero. Called once per tick by Simulation::run().
+     */
+    void step();
 
-  /**
-   * @brief Get the number of foxes occupying a given tile
-   *
-   * @param location
-   * @return int
-   */
-  int getTotalFoxesAt(coords location);
+    /**
+     * Print the current state of the grid
+     */
+    void printGrid() const;
 
-  /**
-   * @brief Place a number of a desired tile randomly on the board
-   *
-   * @param nTiles The number of tiles to be placed
-   * @param tileType The type of the tile to place
-   * @param rand_gen Random number generator
-   *
-   * @throws out_of_range error if asking for more tiles than remaining Ground
-   */
-  void placeNTiles(size_t nTiles, LandType landType, std::mt19937 &rand_gen);
+    /**
+     * @brief Get the number of rabbits occupying a given tile
+     *
+     * @param location
+     * @return int
+     */
+    int getTotalRabbitsAt(coords location) const;
 
-  /**
-   * @brief Return a random Ground tile from LandTiles
-   *
-   * @param rand_gen Random number generator object
-   *
-   * @throws runtime_error if there are no Ground tiles
-   */
-  coords getRandomGroundTile(std::mt19937 &rand_gen);
+    /**
+     * @brief Get the number of foxes occupying a given tile
+     *
+     * @param location
+     * @return int
+     */
+    int getTotalFoxesAt(coords location) const;
 
-  // Movement methods
+    /**
+     * @brief Place a number of a desired tile randomly on the board
+     *
+     * @param nTiles The number of tiles to be placed
+     * @param tileType The type of the tile to place
+     * @param rand_gen Random number generator
+     *
+     * @throws out_of_range error if asking for more tiles than remaining Ground
+     */
+    void placeNTiles(size_t nTiles, LandType landType, std::mt19937& rand_gen);
 
-  /**
-   * Return the next viable point to move to
-   *
-   * @param start Location of the animal before the movement
-   * @param end Target location for the animal - does not need to be adjacent.
-   * @param forbiddenTypes A vector of LandTypes that the animal cannot traverse
-   * @param moveTowards True if the animal should move towards the target location,
-   *                    false if it should move away. True by defaul
-   * @returns A coords of the best next move.
-   */
-  coords plotNextMove(coords start, coords end, std::vector<LandType> forbiddenTypes, bool moveTowards = true);
+    /**
+     * @brief Return a random Ground tile from LandTiles
+     *
+     * @param rand_gen Random number generator object
+     *
+     * @throws runtime_error if there are no Ground tiles
+     */
+    coords getRandomGroundTile(std::mt19937& rand_gen);
 
-  /**
-   * Get the legal moves from a current position, given a set of forbidden land types
-   *
-   * @param location Location of the adjacent tiles checks
-   * @param forbiddenTypes A vector of the LandTypes that should not be included in the output
-   * @returns A vector of the allowed moves from the location
-   */
-  std::vector<coords> getLegalMoves(coords location, std::vector<LandType> forbiddenTypes);
+    // Movement methods
 
-private:
-  // Grid parameters
-  size_t size_x, size_y;
+    /**
+     * Return the next viable point to move to
+     *
+     * @param start Location of the animal before the movement
+     * @param end Target location for the animal - does not need to be adjacent.
+     * @param forbiddenTypes A vector of LandTypes that the animal cannot traverse
+     * @param moveTowards True if the animal should move towards the target location,
+     *                    false if it should move away. True by defaul
+     * @returns A coords of the best next move.
+     */
+    coords plotNextMove(coords start, coords end, const std::vector<LandType>& forbiddenTypes,
+                        bool moveTowards = true) const;
 
-  // Defines the grid as a vector of tiles
-  std::vector<LandType> landTiles;
+    /**
+     * Get the legal moves from a current position, given a set of forbidden land types
+     *
+     * @param location Location of the adjacent tiles checks
+     * @param forbiddenTypes A vector of the LandTypes that should not be included in the output
+     * @returns A vector of the allowed moves from the location
+     */
+    std::vector<coords> getLegalMoves(coords location,
+                                      const std::vector<LandType>& forbiddenTypes) const;
 
-  // Defines cardinal directions of movement
-  std::vector<coords> moveVector;
+   private:
+    // Grid parameters
+    size_t size_x, size_y;
 
-  /**
-   * @brief Determines whether a tile on the grid can be walked on given a
-   * location and a list of forbidden tile types.
-   *
-   * @param location: location of the proposed tile
-   * @param forbiddenTypes: list of tile types not allowed to be accessed
-   * @return true if the tile's land type is not in the forbidden types,
-   * @return false otherwise
-   */
-  bool isLegalLocation(coords location, std::vector<LandType> forbiddenTypes);
+    /// Bundles terrain type with per-cell dynamic state (e.g. grass regrowth timer).
+    /// Using a struct rather than parallel arrays keeps all per-cell data in one place,
+    /// which is simpler to maintain and extend.
+    struct Cell {
+        LandType type = LandType::Ground;
+        int regrowth_timer = -1;
+    };
 
-  /**
-   * Check that a given location is in bounds
-   *
-   * @param location Location to check
-   * @returns True if in bounds, false if out of bounds
-   */
-  bool isInBounds(coords location);
+    std::vector<Cell> cells;
 
-  /**
-   * @brief Convert a coords into an index for dereferencing locations
-   *
-   * @param location Location of type coords
-   * @returns int index that the location corresponds to
-   *
-   * @throws out_of_range if location is out of bounds
-   */
-  int coordToIndex(coords location);
+    int regrow_delay_;
 
-}; // end class Grid
+    /// Running counter of available grass tiles. Maintained by setLandTypeAt()
+    /// (increments/decrements on type changes) and step() (increments on regrow).
+    /// Not recomputed on each call; always reflects the current state.
+    std::size_t available_grass_ = 0;
+
+    // Defines cardinal directions of movement. std::array instead of std::vector
+    // because the size is fixed at compile time (4 cardinal directions); avoids
+    // heap allocation and prevents accidental resizing.
+    std::array<coords, 4> moveVector;
+
+    /**
+     * @brief Determines whether a tile on the grid can be walked on given a
+     * location and a list of forbidden tile types.
+     *
+     * @param location: location of the proposed tile
+     * @param forbiddenTypes: list of tile types not allowed to be accessed
+     * @return true if the tile's land type is not in the forbidden types,
+     * @return false otherwise
+     */
+    bool isLegalLocation(coords location, const std::vector<LandType>& forbiddenTypes) const;
+
+    /**
+     * Check that a given location is in bounds
+     *
+     * @param location Location to check
+     * @returns True if in bounds, false if out of bounds
+     */
+    [[nodiscard]] bool isInBounds(coords location) const;
+
+    /**
+     * @brief Convert a coords into an index for dereferencing locations
+     *
+     * @param location Location of type coords
+     * @returns int index that the location corresponds to
+     *
+     * @throws out_of_range if location is out of bounds
+     */
+    size_t coordToIndex(coords location) const;
+
+};  // end class Grid
