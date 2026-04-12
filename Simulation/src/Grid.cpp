@@ -47,6 +47,54 @@ coords Grid::getRandomGroundTile(std::mt19937& rand_gen) {
     return tile;
 };
 
+void Grid::placeWater(size_t num_tiles, std::mt19937& rand_gen) {
+    if (num_tiles == 0) {
+        return;
+    }
+
+    coords seed = getRandomGroundTile(rand_gen);
+    setLandTypeAt(seed, LandType::Water);
+    size_t placed = 1;
+
+    // Track which cells have been added to the frontier to avoid duplicates
+    std::vector<bool> in_frontier(size_x * size_y, false);
+
+    // Frontier of Ground neighbours adjacent to the pond
+    std::vector<coords> frontier;
+    auto add_ground_neighbours = [&](coords tile) {
+        std::array<coords, 4> neighbours = {
+            coords(tile.first - 1, tile.second), coords(tile.first + 1, tile.second),
+            coords(tile.first, tile.second - 1), coords(tile.first, tile.second + 1)};
+        for (const auto& n : neighbours) {
+            if (!isInBounds(n)) {
+                continue;
+            }
+            size_t idx = coordToIndex(n);
+            if (cells[idx].type == LandType::Ground && !in_frontier[idx]) {
+                frontier.push_back(n);
+                in_frontier[idx] = true;
+            }
+        }
+    };
+
+    add_ground_neighbours(seed);
+
+    while (placed < num_tiles && !frontier.empty()) {
+        // Pick a random frontier tile (unbiased selection)
+        std::uniform_int_distribution<size_t> dist(0, frontier.size() - 1);
+        size_t pick = dist(rand_gen);
+
+        coords chosen = frontier[pick];
+        // Swap-and-pop for O(1) removal
+        frontier[pick] = frontier.back();
+        frontier.pop_back();
+
+        setLandTypeAt(chosen, LandType::Water);
+        ++placed;
+        add_ground_neighbours(chosen);
+    }
+}
+
 int Grid::getTotalRabbitsAt(coords location) const {
     // To be filled in
     return 0;

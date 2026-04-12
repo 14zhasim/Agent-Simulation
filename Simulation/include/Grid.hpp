@@ -4,6 +4,7 @@
 #include <array>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <stdexcept>
 
@@ -89,6 +90,18 @@ class Grid {
     void placeNTiles(size_t nTiles, LandType landType, std::mt19937& rand_gen);
 
     /**
+     * @brief Place a contiguous body of water on the grid, uses BFS! :)
+     *
+     * Picks a random Ground tile as the seed and grows outward by randomly
+     * selecting from adjacent Ground tiles. It only overwrites Ground tiles and
+     * returns early if the frontier is exhausted before all tiles are placed;
+     *
+     * @param num_tiles Desired number of water tiles to place
+     * @param rand_gen Random number generator
+     */
+    void placeWater(size_t num_tiles, std::mt19937& rand_gen);
+
+    /**
      * @brief Return a random Ground tile from LandTiles
      *
      * @param rand_gen Random number generator object
@@ -96,6 +109,25 @@ class Grid {
      * @throws runtime_error if there are no Ground tiles
      */
     coords getRandomGroundTile(std::mt19937& rand_gen);
+
+    /**
+     * @brief Search for the closest tile within a radius that satisfies a predicate.
+     *
+     * Scans all tiles within Euclidean distance r of centre, testing each against
+     * the predicate. Returns the closest matching tile, or std::nullopt if none match.
+     *
+     * Implemented as a template rather than std::function to avoid heap allocation
+     * and allow the compiler to inline the predicate. Implementation lives in the
+     * header since templates require visibility at each call site.
+     *
+     * @tparam Pred callable with signature bool(int, int)
+     * @param centre The origin tile of the search
+     * @param radius Maximum Euclidean distance to search
+     * @param pred Predicate taking (x, y) coordinates, returns true if tile matches
+     * @return The closest matching tile, or std::nullopt if none found
+     */
+    template <class Pred>
+    std::optional<coords> search(coords centre, int radius, Pred pred) const;
 
     // Movement methods
 
@@ -178,3 +210,39 @@ class Grid {
     size_t coordToIndex(coords location) const;
 
 };  // end class Grid
+
+// Template implementation; must be in the header for the compiler to instantiate
+// it at each call site. See the declaration above for the design decision.
+template <class Pred>
+std::optional<coords> Grid::search(coords centre, int radius, Pred pred) const {
+    int cx = centre.first;
+    int cy = centre.second;
+    int best_dist_sq = -1;
+    std::optional<coords> best;
+
+    for (int x = cx - radius; x <= cx + radius; ++x) {
+        for (int y = cy - radius; y <= cy + radius; ++y) {
+            if (!isInBounds(coords(x, y))) {
+                continue;
+            }
+
+            int dx = x - cx;
+            int dy = y - cy;
+            int dist_sq = dx * dx + dy * dy;
+            if (dist_sq > radius * radius) {
+                continue;
+            }
+
+            if (pred(x, y) && (best_dist_sq < 0 || dist_sq < best_dist_sq)) {
+                best_dist_sq = dist_sq;
+                best = coords(x, y);
+            }
+        }
+    }
+
+    // Note: when multiple tiles share the minimum distance, the first
+    // one encountered in row-major scan order is returned. Random tie-breaking
+    // was considered but omitted since the brief does not specify an RNG
+    // parameter for search.
+    return best;
+}
