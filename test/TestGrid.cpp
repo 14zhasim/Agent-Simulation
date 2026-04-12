@@ -1,0 +1,768 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
+
+#include "Grid.hpp"
+
+// ============================================================
+// Grid construction and basic cell access
+// ============================================================
+
+TEST_CASE("Default grid is all Ground", "[grid][cell]") {
+    Grid grid(5, 5);
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Ground);
+    REQUIRE(grid.getLandTypeAt(coords(4, 4)) == LandType::Ground);
+    REQUIRE(grid.getLandTypeAt(coords(2, 3)) == LandType::Ground);
+}
+
+TEST_CASE("setLandTypeAt and getLandTypeAt work for all enum values", "[grid][cell]") {
+    Grid grid(5, 5);
+
+    grid.setLandTypeAt(coords(0, 0), LandType::Water);
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Water);
+
+    grid.setLandTypeAt(coords(1, 0), LandType::Bush);
+    REQUIRE(grid.getLandTypeAt(coords(1, 0)) == LandType::Bush);
+
+    grid.setLandTypeAt(coords(2, 0), LandType::Grass);
+    REQUIRE(grid.getLandTypeAt(coords(2, 0)) == LandType::Grass);
+
+    // Ground already tested by default grid; also test overwriting back to Ground
+    grid.setLandTypeAt(coords(0, 0), LandType::Ground);
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Ground);
+
+    // Other cells remain unchanged
+    REQUIRE(grid.getLandTypeAt(coords(4, 4)) == LandType::Ground);
+}
+
+TEST_CASE("Grid constructs with correct dimensions", "[grid][cell]") {
+    Grid grid(3, 4);
+    // Last valid cell
+    REQUIRE(grid.getLandTypeAt(coords(2, 3)) == LandType::Ground);
+    // Out-of-bounds should throw (through the coordToIndex bounds check)
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(3, 0)), std::out_of_range);
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(0, 4)), std::out_of_range);
+}
+
+// ============================================================
+// Section 1.1: Grass counter
+// ============================================================
+
+TEST_CASE("count_available_grass tracks placement", "[grid][grass-counter]") {
+    std::mt19937 rng(42);
+    Grid grid(10, 10);
+
+    REQUIRE(grid.count_available_grass() == 0);
+
+    grid.placeNTiles(5, LandType::Grass, rng);
+    REQUIRE(grid.count_available_grass() == 5);
+}
+
+TEST_CASE("count_available_grass decrements when grass overwritten", "[grid][grass-counter]") {
+    Grid grid(5, 5);
+
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    grid.setLandTypeAt(coords(1, 0), LandType::Grass);
+    grid.setLandTypeAt(coords(2, 0), LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 3);
+
+    grid.setLandTypeAt(coords(0, 0), LandType::Water);
+    REQUIRE(grid.count_available_grass() == 2);
+}
+
+TEST_CASE("Counter invariant: setting same type does not double-count", "[grid][grass-counter]") {
+    Grid grid(5, 5);
+
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 1);
+
+    // Setting Grass on an already-Grass cell should not increment again
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 1);
+}
+
+// ============================================================
+// Section 1.1: Grass eating
+// ============================================================
+
+TEST_CASE("mark_grass_eaten changes grass to ground", "[grid][grass-eat]") {
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(2, 2), LandType::Grass);
+
+    grid.mark_grass_eaten(coords(2, 2));
+    REQUIRE(grid.getLandTypeAt(coords(2, 2)) == LandType::Ground);
+}
+
+TEST_CASE("mark_grass_eaten decrements counter", "[grid][grass-eat]") {
+    std::mt19937 rng(42);
+    Grid grid(10, 10);
+    grid.placeNTiles(5, LandType::Grass, rng);
+
+    // Find and eat one grass tile
+    for (int x = 0; x < 10; ++x) {
+        for (int y = 0; y < 10; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Grass) {
+                grid.mark_grass_eaten(coords(x, y));
+                REQUIRE(grid.count_available_grass() == 4);
+                return;  // exit after first eat
+            }
+        }
+    }
+}
+
+TEST_CASE("mark_grass_eaten throws on non-grass tiles", "[grid][grass-eat]") {
+    Grid grid(5, 5);
+
+    // Ground tile should throw
+    REQUIRE_THROWS_AS(grid.mark_grass_eaten(coords(0, 0)), std::invalid_argument);
+
+    // Water tile should throw
+    grid.setLandTypeAt(coords(1, 1), LandType::Water);
+    REQUIRE_THROWS_AS(grid.mark_grass_eaten(coords(1, 1)), std::invalid_argument);
+
+    // Bush tile should throw
+    grid.setLandTypeAt(coords(2, 2), LandType::Bush);
+    REQUIRE_THROWS_AS(grid.mark_grass_eaten(coords(2, 2)), std::invalid_argument);
+}
+
+TEST_CASE("mark_grass_eaten throws on already-eaten grass", "[grid][grass-eat]") {
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    grid.mark_grass_eaten(coords(0, 0));
+
+    // Tile is now Ground (regrowing), eating again should throw
+    // because getLandTypeAt returns Ground, not Grass
+    REQUIRE_THROWS_AS(grid.mark_grass_eaten(coords(0, 0)), std::invalid_argument);
+}
+
+TEST_CASE("Eating the last grass tile brings counter to zero", "[grid][grass-eat]") {
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 1);
+
+    grid.mark_grass_eaten(coords(0, 0));
+    REQUIRE(grid.count_available_grass() == 0);
+}
+
+// ============================================================
+// Section 1.1: Regrowth and step()
+// ============================================================
+
+TEST_CASE("step regrows grass after regrow_delay ticks", "[grid][step]") {
+    Grid grid(5, 5, 3);  // regrow delay = 3
+    grid.setLandTypeAt(coords(2, 2), LandType::Grass);
+    grid.mark_grass_eaten(coords(2, 2));
+
+    REQUIRE(grid.getLandTypeAt(coords(2, 2)) == LandType::Ground);
+    REQUIRE(grid.count_available_grass() == 0);
+
+    grid.step();  // timer: 3 -> 2
+    REQUIRE(grid.getLandTypeAt(coords(2, 2)) == LandType::Ground);
+    grid.step();  // timer: 2 -> 1
+    REQUIRE(grid.getLandTypeAt(coords(2, 2)) == LandType::Ground);
+    grid.step();  // timer: 1 -> 0 -> regrow
+    REQUIRE(grid.getLandTypeAt(coords(2, 2)) == LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 1);
+}
+
+TEST_CASE("step with no regrowing cells leaves state unchanged", "[grid][step]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 5);
+    grid.placeNTiles(3, LandType::Grass, rng);
+    std::size_t before = grid.count_available_grass();
+
+    grid.step();
+    REQUIRE(grid.count_available_grass() == before);
+}
+
+TEST_CASE("overwriting regrowing cell clears timer", "[grid][step]") {
+    Grid grid(5, 5, 3);
+    grid.setLandTypeAt(coords(1, 1), LandType::Grass);
+    grid.mark_grass_eaten(coords(1, 1));
+
+    grid.step();  // timer: 3 -> 2
+    // Overwrite with water, should clear the timer
+    grid.setLandTypeAt(coords(1, 1), LandType::Water);
+
+    // Step past the original regrow time
+    grid.step();
+    grid.step();
+    grid.step();
+
+    // Should still be water, not regrown to grass
+    REQUIRE(grid.getLandTypeAt(coords(1, 1)) == LandType::Water);
+}
+
+TEST_CASE("configurable regrow delay", "[grid][step]") {
+    Grid grid(5, 5, 1);  // regrow delay = 1 (minimum possible)
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    grid.mark_grass_eaten(coords(0, 0));
+
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Ground);
+    grid.step();  // timer: 1 -> 0 -> regrow (only 1 step needed with delay=1)
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Grass);
+}
+
+TEST_CASE("Grass is re-eatable after regrowth", "[grid][step]") {
+    Grid grid(5, 5, 2);  // regrow delay = 2
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+
+    // First eat
+    grid.mark_grass_eaten(coords(0, 0));
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Ground);
+
+    // Regrow: 2 steps
+    grid.step();
+    grid.step();
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Grass);
+
+    // Second eat; should work, not throw
+    grid.mark_grass_eaten(coords(0, 0));
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Ground);
+    REQUIRE(grid.count_available_grass() == 0);
+}
+
+TEST_CASE("Multiple grass tiles regrow independently", "[grid][step]") {
+    Grid grid(5, 5, 3);  // regrow delay = 3
+
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    grid.setLandTypeAt(coords(1, 0), LandType::Grass);
+
+    // Eat first tile at tick 0
+    grid.mark_grass_eaten(coords(0, 0));
+    grid.step();  // tick 1: tile 0 timer 3->2
+
+    // Eat second tile at tick 1 (one step later)
+    grid.mark_grass_eaten(coords(1, 0));
+    grid.step();  // tick 2: tile 0 timer 2->1, tile 1 timer 3->2
+    grid.step();  // tick 3: tile 0 timer 1->0->regrow, tile 1 timer 2->1
+
+    // Tile 0 regrew after 3 steps, tile 1 still regrowing
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Grass);
+    REQUIRE(grid.getLandTypeAt(coords(1, 0)) == LandType::Ground);
+    REQUIRE(grid.count_available_grass() == 1);  // only tile 0 is back
+
+    grid.step();  // tick 4: tile 1 timer 1->0->regrow
+    REQUIRE(grid.getLandTypeAt(coords(1, 0)) == LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 2);  // both back
+}
+
+TEST_CASE("1x1 grid: single cell lifecycle", "[grid][step]") {
+    Grid grid(1, 1, 2);
+
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 1);
+
+    grid.mark_grass_eaten(coords(0, 0));
+    REQUIRE(grid.count_available_grass() == 0);
+
+    grid.step();  // timer: 2 -> 1
+    grid.step();  // timer: 1 -> 0 -> regrow
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Grass);
+    REQUIRE(grid.count_available_grass() == 1);
+}
+
+TEST_CASE("Counter stays at zero while grass is regrowing", "[grid][step]") {
+    Grid grid(5, 5, 3);
+    grid.setLandTypeAt(coords(0, 0), LandType::Grass);
+    grid.mark_grass_eaten(coords(0, 0));
+
+    // Counter should stay 0 during the 3-tick regrowth period
+    REQUIRE(grid.count_available_grass() == 0);
+    grid.step();
+    REQUIRE(grid.count_available_grass() == 0);
+    grid.step();
+    REQUIRE(grid.count_available_grass() == 0);  // still 0 after 2 of 3 steps
+    grid.step();
+    REQUIRE(grid.count_available_grass() == 1);  // regrown on step 3
+}
+
+// ============================================================
+// Boundary conditions and out-of-bounds
+// ============================================================
+
+TEST_CASE("Out-of-bounds coords throw for cell-accessing methods", "[grid][boundary]") {
+    Grid grid(5, 5);
+
+    // getLandTypeAt: positive and negative out-of-bounds
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(5, 0)), std::out_of_range);
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(0, 5)), std::out_of_range);
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(-1, 0)), std::out_of_range);
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(0, -1)), std::out_of_range);
+
+    // setLandTypeAt: positive and negative out-of-bounds
+    REQUIRE_THROWS_AS(grid.setLandTypeAt(coords(5, 0), LandType::Water), std::out_of_range);
+    REQUIRE_THROWS_AS(grid.setLandTypeAt(coords(-1, 0), LandType::Water), std::out_of_range);
+
+    // mark_grass_eaten: positive and negative out-of-bounds
+    REQUIRE_THROWS_AS(grid.mark_grass_eaten(coords(5, 0)), std::out_of_range);
+    REQUIRE_THROWS_AS(grid.mark_grass_eaten(coords(-1, 0)), std::out_of_range);
+}
+
+TEST_CASE("getLegalMoves checks neighbours not origin", "[grid][boundary]") {
+    Grid grid(5, 5);
+
+    // getLegalMoves doesn't validate the starting position; it only checks
+    // whether each adjacent cell (start + moveVector) is in bounds and not
+    // forbidden. So an out-of-bounds start can still have in-bounds neighbours.
+
+    // (-1, 0) has neighbour (0, 0) which is in bounds
+    std::vector<coords> moves = grid.getLegalMoves(coords(-1, 0), {});
+    REQUIRE_FALSE(moves.empty());
+
+    // Far out-of-bounds (e.g., (10, 10) on a 5x5 grid); all neighbours also OOB
+    moves = grid.getLegalMoves(coords(10, 10), {});
+    REQUIRE(moves.empty());
+}
+
+TEST_CASE("plotNextMove does not crash with out-of-bounds start", "[grid][boundary]") {
+    Grid grid(5, 5);
+
+    // plotNextMove delegates to getLegalMoves. If start has legal neighbours,
+    // it picks the best one. If not, it returns start. Either way, no crash.
+    coords result = grid.plotNextMove(coords(10, 10), coords(2, 2), {});
+    REQUIRE(result == coords(10, 10));  // no legal moves -> returns start
+}
+
+TEST_CASE("placeNTiles throws when requesting more than available Ground", "[grid][boundary]") {
+    std::mt19937 rng(42);
+    Grid grid(3, 3);  // 9 Ground tiles
+
+    // Requesting 10 tiles on a 9-cell grid; should throw
+    REQUIRE_THROWS_AS(grid.placeNTiles(10, LandType::Bush, rng), std::out_of_range);
+}
+
+TEST_CASE("placeNTiles with 0 tiles is a no-op", "[grid][boundary]") {
+    std::mt19937 rng(42);
+    Grid grid(3, 3);
+
+    // Placing 0 tiles should not crash or change anything
+    grid.placeNTiles(0, LandType::Bush, rng);
+
+    // All cells still Ground
+    for (int x = 0; x < 3; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            REQUIRE(grid.getLandTypeAt(coords(x, y)) == LandType::Ground);
+        }
+    }
+}
+
+TEST_CASE("Grid(0, 0) constructs but any access throws", "[grid][boundary]") {
+    Grid grid(0, 0);
+
+    // Empty grid is valid but has no cells; any coordinate is out of bounds
+    REQUIRE_THROWS_AS(grid.getLandTypeAt(coords(0, 0)), std::out_of_range);
+    REQUIRE(grid.count_available_grass() == 0);
+}
+
+// ============================================================
+// Section 1.3: placeWater (contiguous water placement)
+// ============================================================
+
+TEST_CASE("placeWater places requested number of water tiles", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(10, 10);
+
+    grid.placeWater(15, rng);
+
+    // Count water tiles through the public API
+    int water_count = 0;
+    for (int x = 0; x < 10; ++x) {
+        for (int y = 0; y < 10; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Water) {
+                ++water_count;
+            }
+        }
+    }
+    REQUIRE(water_count == 15);
+}
+
+TEST_CASE("placeWater creates contiguous water body", "[grid][water]") {
+    std::mt19937 rng(42);
+    // Use a small controlled grid so we can check every water tile
+    Grid grid(5, 5);
+
+    grid.placeWater(8, rng);
+
+    // Every water tile must have at least one water neighbour (4-connected).
+    // Use search with radius 1 to find a water neighbour for each water tile.
+    for (int x = 0; x < 5; ++x) {
+        for (int y = 0; y < 5; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) != LandType::Water) {
+                continue;
+            }
+            // Check the 4 cardinal neighbours directly through getLandTypeAt
+            bool has_water_neighbour = false;
+            if (x > 0 && grid.getLandTypeAt(coords(x - 1, y)) == LandType::Water) {
+                has_water_neighbour = true;
+            }
+            if (x < 4 && grid.getLandTypeAt(coords(x + 1, y)) == LandType::Water) {
+                has_water_neighbour = true;
+            }
+            if (y > 0 && grid.getLandTypeAt(coords(x, y - 1)) == LandType::Water) {
+                has_water_neighbour = true;
+            }
+            if (y < 4 && grid.getLandTypeAt(coords(x, y + 1)) == LandType::Water) {
+                has_water_neighbour = true;
+            }
+            // Single-tile ponds are trivially contiguous
+            int water_count = 0;
+            for (int cx = 0; cx < 5; ++cx) {
+                for (int cy = 0; cy < 5; ++cy) {
+                    if (grid.getLandTypeAt(coords(cx, cy)) == LandType::Water) {
+                        ++water_count;
+                    }
+                }
+            }
+            if (water_count > 1) {
+                REQUIRE(has_water_neighbour);
+            }
+        }
+    }
+}
+
+TEST_CASE("placeWater only overwrites Ground tiles", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(10, 10);
+
+    // Place specific non-Ground tiles first
+    grid.setLandTypeAt(coords(0, 0), LandType::Bush);
+    grid.setLandTypeAt(coords(1, 0), LandType::Grass);
+
+    grid.placeWater(20, rng);
+
+    // These tiles must not have been overwritten
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Bush);
+    REQUIRE(grid.getLandTypeAt(coords(1, 0)) == LandType::Grass);
+}
+
+TEST_CASE("Multiple placeWater calls create independent ponds", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(20, 20);
+
+    grid.placeWater(10, rng);
+
+    // Count water after first call
+    int water_after_first = 0;
+    for (int x = 0; x < 20; ++x) {
+        for (int y = 0; y < 20; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Water) {
+                ++water_after_first;
+            }
+        }
+    }
+    REQUIRE(water_after_first == 10);
+
+    grid.placeWater(10, rng);
+
+    // Count water after second call
+    int water_after_second = 0;
+    for (int x = 0; x < 20; ++x) {
+        for (int y = 0; y < 20; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Water) {
+                ++water_after_second;
+            }
+        }
+    }
+    REQUIRE(water_after_second == 20);
+}
+
+TEST_CASE("placeWater returns early when frontier exhausted", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 5);
+
+    // Surround a 3x3 Ground area with Bush, leaving only 9 Ground tiles
+    for (int x = 0; x < 5; ++x) {
+        for (int y = 0; y < 5; ++y) {
+            if (x == 0 || x == 4 || y == 0 || y == 4) {
+                grid.setLandTypeAt(coords(x, y), LandType::Bush);
+            }
+        }
+    }
+    // Inner 3x3 area is Ground (9 tiles), ask for 20
+    grid.placeWater(20, rng);
+
+    // Verify inner area is all water (frontier exhausted, placed 9)
+    for (int x = 1; x <= 3; ++x) {
+        for (int y = 1; y <= 3; ++y) {
+            REQUIRE(grid.getLandTypeAt(coords(x, y)) == LandType::Water);
+        }
+    }
+    // Verify Bush border is untouched
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Bush);
+    REQUIRE(grid.getLandTypeAt(coords(4, 4)) == LandType::Bush);
+}
+
+TEST_CASE("placeWater with num_tiles = 1", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 5);
+
+    grid.placeWater(1, rng);
+
+    // Exactly one water tile somewhere on the grid
+    int water_count = 0;
+    for (int x = 0; x < 5; ++x) {
+        for (int y = 0; y < 5; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Water) {
+                ++water_count;
+            }
+        }
+    }
+    REQUIRE(water_count == 1);
+}
+
+TEST_CASE("placeWater with num_tiles = 0 is a no-op", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 5);
+
+    grid.placeWater(0, rng);
+
+    // No water tiles placed
+    for (int x = 0; x < 5; ++x) {
+        for (int y = 0; y < 5; ++y) {
+            REQUIRE(grid.getLandTypeAt(coords(x, y)) == LandType::Ground);
+        }
+    }
+}
+
+TEST_CASE("placeWater seed in corner only adds in-bounds neighbours", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(3, 3);
+
+    // Fill all but corner (0,0) with Bush so seed must be the corner
+    grid.setLandTypeAt(coords(1, 0), LandType::Bush);
+    grid.setLandTypeAt(coords(2, 0), LandType::Bush);
+    grid.setLandTypeAt(coords(0, 1), LandType::Bush);
+    grid.setLandTypeAt(coords(1, 1), LandType::Bush);
+    grid.setLandTypeAt(coords(2, 1), LandType::Bush);
+    grid.setLandTypeAt(coords(0, 2), LandType::Bush);
+    grid.setLandTypeAt(coords(1, 2), LandType::Bush);
+    grid.setLandTypeAt(coords(2, 2), LandType::Bush);
+
+    grid.placeWater(5, rng);  // ask for 5, only 1 Ground available
+    REQUIRE(grid.getLandTypeAt(coords(0, 0)) == LandType::Water);
+    // All other tiles should still be Bush
+    REQUIRE(grid.getLandTypeAt(coords(1, 0)) == LandType::Bush);
+    REQUIRE(grid.getLandTypeAt(coords(0, 1)) == LandType::Bush);
+}
+
+TEST_CASE("placeWater returns early with disconnected Ground", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(10, 10);
+
+    // Create a wall of Bush at column 5, splitting grid into two halves
+    for (int y = 0; y < 10; ++y) {
+        grid.setLandTypeAt(coords(5, y), LandType::Bush);
+    }
+
+    // Place water requesting more tiles than either half can hold
+    grid.placeWater(60, rng);
+
+    // The wall must be intact (water cannot cross it)
+    for (int y = 0; y < 10; ++y) {
+        REQUIRE(grid.getLandTypeAt(coords(5, y)) == LandType::Bush);
+    }
+    // Water should exist on one side only; count total
+    int water_count = 0;
+    for (int x = 0; x < 10; ++x) {
+        for (int y = 0; y < 10; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Water) {
+                ++water_count;
+            }
+        }
+    }
+    REQUIRE(water_count < 60);
+    REQUIRE(water_count > 0);
+}
+
+TEST_CASE("placeWater with more tiles than total Ground", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(3, 3);  // 9 Ground tiles
+
+    grid.placeWater(20, rng);  // ask for 20, only 9 available
+
+    // All 9 tiles should be water
+    for (int x = 0; x < 3; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            REQUIRE(grid.getLandTypeAt(coords(x, y)) == LandType::Water);
+        }
+    }
+}
+
+TEST_CASE("placeWater skips non-Ground neighbours", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 5);
+
+    // Surround the centre with a mix of Bush and Grass
+    grid.setLandTypeAt(coords(1, 2), LandType::Bush);
+    grid.setLandTypeAt(coords(3, 2), LandType::Bush);
+    grid.setLandTypeAt(coords(2, 1), LandType::Grass);
+    grid.setLandTypeAt(coords(2, 3), LandType::Grass);
+
+    grid.placeWater(10, rng);
+
+    // Bush and Grass tiles must not have been overwritten
+    REQUIRE(grid.getLandTypeAt(coords(1, 2)) == LandType::Bush);
+    REQUIRE(grid.getLandTypeAt(coords(3, 2)) == LandType::Bush);
+    REQUIRE(grid.getLandTypeAt(coords(2, 1)) == LandType::Grass);
+    REQUIRE(grid.getLandTypeAt(coords(2, 3)) == LandType::Grass);
+}
+
+TEST_CASE("placeWater does not double-count frontier tiles", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 5);  // 25 Ground tiles
+
+    grid.placeWater(15, rng);
+
+    // Exact count must match the request (no wasted picks from duplicates)
+    int water_count = 0;
+    for (int x = 0; x < 5; ++x) {
+        for (int y = 0; y < 5; ++y) {
+            if (grid.getLandTypeAt(coords(x, y)) == LandType::Water) {
+                ++water_count;
+            }
+        }
+    }
+    REQUIRE(water_count == 15);
+}
+
+TEST_CASE("placeWater handles seed at grid edge", "[grid][water]") {
+    std::mt19937 rng(42);
+    Grid grid(5, 1);  // narrow 5x1 strip
+
+    grid.placeWater(3, rng);
+
+    int water_count = 0;
+    for (int x = 0; x < 5; ++x) {
+        if (grid.getLandTypeAt(coords(x, 0)) == LandType::Water) {
+            ++water_count;
+        }
+    }
+    REQUIRE(water_count == 3);
+}
+
+// ============================================================
+// Section 1.4: search (grid radius search)
+// ============================================================
+
+TEST_CASE("search finds closest tile matching predicate", "[grid][search]") {
+    Grid grid(10, 10);
+    grid.setLandTypeAt(coords(3, 5), LandType::Water);
+    grid.setLandTypeAt(coords(7, 5), LandType::Water);
+
+    // Search from (5,5); (3,5) is distance 2, (7,5) is distance 2
+    // Both are equidistant; we just check one is returned
+    auto result = grid.search(coords(5, 5), 5, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE(result.has_value());
+    bool is_valid = (result.value() == coords(3, 5) || result.value() == coords(7, 5));
+    REQUIRE(is_valid);
+}
+
+TEST_CASE("search returns nullopt when no tile matches", "[grid][search]") {
+    Grid grid(10, 10);  // all Ground
+
+    auto result = grid.search(coords(5, 5), 5, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE_FALSE(result.has_value());
+}
+
+TEST_CASE("search can find nearest Water tile", "[grid][search]") {
+    Grid grid(10, 10);
+    grid.setLandTypeAt(coords(2, 2), LandType::Water);  // distance from (5,5) = sqrt(18)
+    grid.setLandTypeAt(coords(4, 5), LandType::Water);  // distance from (5,5) = 1
+
+    auto result = grid.search(coords(5, 5), 5, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(result.value() == coords(4, 5));  // closer one
+}
+
+TEST_CASE("search can find nearest Grass tile", "[grid][search]") {
+    Grid grid(10, 10);
+    grid.setLandTypeAt(coords(8, 8), LandType::Grass);  // distance from (5,5) = sqrt(18)
+    grid.setLandTypeAt(coords(6, 5), LandType::Grass);  // distance from (5,5) = 1
+
+    auto result = grid.search(coords(5, 5), 5, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Grass;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(result.value() == coords(6, 5));  // closer one
+}
+
+TEST_CASE("search returns centre when it matches predicate", "[grid][search]") {
+    Grid grid(10, 10);
+    grid.setLandTypeAt(coords(5, 5), LandType::Water);
+
+    auto result = grid.search(coords(5, 5), 3, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(result.value() == coords(5, 5));
+}
+
+TEST_CASE("search with radius 0 only checks centre", "[grid][search]") {
+    Grid grid(10, 10);
+    grid.setLandTypeAt(coords(5, 5), LandType::Water);
+    grid.setLandTypeAt(coords(5, 6), LandType::Water);  // adjacent, but radius 0
+
+    auto result = grid.search(coords(5, 5), 0, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(result.value() == coords(5, 5));  // only centre checked
+}
+
+TEST_CASE("search includes tile at exact edge of radius", "[grid][search]") {
+    Grid grid(10, 10);
+    // (5,5) to (8,5) has d^2 = 9 = 3^2, so it's on the boundary of radius 3
+    grid.setLandTypeAt(coords(8, 5), LandType::Water);
+
+    auto result = grid.search(coords(5, 5), 3, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(result.value() == coords(8, 5));
+}
+
+TEST_CASE("search excludes tile just outside radius", "[grid][search]") {
+    Grid grid(10, 10);
+    // (5,5) to (8,6) has d^2 = 9 + 1 = 10 > 9 = 3^2, so outside radius 3
+    grid.setLandTypeAt(coords(8, 6), LandType::Water);
+
+    auto result = grid.search(coords(5, 5), 3, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE_FALSE(result.has_value());
+}
+
+TEST_CASE("search near grid edge does not crash", "[grid][search]") {
+    Grid grid(10, 10);
+    grid.setLandTypeAt(coords(1, 0), LandType::Water);
+
+    // Search from corner (0,0) with large radius; bounding box extends past edges
+    auto result = grid.search(coords(0, 0), 5, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Water;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(result.value() == coords(1, 0));
+}
+
+TEST_CASE("search with predicate always false returns nullopt", "[grid][search]") {
+    Grid grid(10, 10);
+
+    auto result = grid.search(coords(5, 5), 5, [](int /*x*/, int /*y*/) { return false; });
+
+    REQUIRE_FALSE(result.has_value());
+}
