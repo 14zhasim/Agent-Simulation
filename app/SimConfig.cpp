@@ -15,16 +15,18 @@ namespace {
  */
 std::size_t parse_size(const std::string& flag, const std::string& value) {
     std::size_t consumed = 0;
-    std::int64_t parsed = 0; // int64_t used as it can validate if user's input is a negative number 
-    //and big enough to detect overflow (clang-tidy prefers over 'long long')
+    std::int64_t parsed =
+        0;  // int64_t used as it can validate if user's input is a negative number
+    // and big enough to detect overflow (clang-tidy prefers over 'long long')
     try {
         parsed = std::stoll(value, &consumed);
-    // Catch non-numeric strings or overflow (cannot do 'stoll' 
-    // conversion successfully to an int64_t-compatible variable)
+        // Catch non-numeric strings or overflow (cannot do 'stoll'
+        // conversion successfully to an int64_t-compatible variable)
     } catch (const std::exception&) {
         throw std::invalid_argument("Flag " + flag + " expects a number, got: " + value);
     }
-    if (consumed != value.size()) { // Validation check - do not accept trailing characters after initial numbers
+    if (consumed != value.size()) {  // Validation check - do not accept trailing characters after
+                                     // initial numbers
         throw std::invalid_argument("Flag " + flag + " expects a number, got: " + value);
     }
     if (parsed < 0) {
