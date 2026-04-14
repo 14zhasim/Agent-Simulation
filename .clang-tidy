@@ -7,6 +7,8 @@
 #   for simulation constants (grid sizes, probabilities, etc.)
 # - readability-identifier-naming: we enforce our own convention via code review
 # - readability-identifier-length: x, y for coordinates is perfectly clear
+# - cppcoreguidelines-pro-bounds-pointer-arithmetic: unavoidable when iterating
+#   argv in the EcoSim CLI parser, which is a required part of the assignment
 Checks: >-
   google-*,
   modernize-*,
@@ -18,6 +20,7 @@ Checks: >-
   -readability-magic-numbers,
   -cppcoreguidelines-avoid-magic-numbers,
   -readability-identifier-naming,
-  -readability-identifier-length
+  -readability-identifier-length,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*'
