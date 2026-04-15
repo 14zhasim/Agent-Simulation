@@ -1,7 +1,24 @@
+#pragma once
+
 #include <cmath>
 #include <iostream>
+#include <random>
 
 #include "Grid.hpp"
+
+/**
+ * @brief Project-wide alias for the random number generator type. Keeping
+ * this centralised means downstream code (Grid, Animal, Simulation) can spell
+ * `Rng&` consistently without committing to a concrete type at every call
+ * site. brief p.20.
+ */
+using Rng = std::mt19937;
+
+/**
+ * @brief Identifies an animal's species. Used for same-species mate search
+ * and cross-species predator detection. brief p.8.
+ */
+enum struct Species { Rabbit, Fox };
 
 namespace utils {
 /**
@@ -37,4 +54,4 @@ float magnitude(std::pair<int, int> x);
  * @param landType
  */
 void printLandTile(LandType landType);
-}; 
+};  // namespace utils
