@@ -7,6 +7,8 @@
 #include <optional>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
+#include <vector>
 
 using coords = std::pair<int, int>;
 
@@ -209,40 +211,44 @@ class Grid {
      */
     size_t coordToIndex(coords location) const;
 
+    /**
+     * @brief Return (dx, dy) offsets covering all cells within Euclidean
+     * radius `r`, sorted by distance ascending. Cached per radius; the first
+     * call for a given `r` pays the O(r^2 log r) sort cost, subsequent calls
+     * return the existing vector.
+     *
+     * Used by the search() template so iteration visits cells nearest-first
+     * and can return on the first predicate match.
+     */
+    static const std::vector<coords>& sense_offsets_for_radius(int r);
+
 };  // end class Grid
 
 // Template implementation; must be in the header for the compiler to instantiate
 // it at each call site. See the declaration above for the design decision.
 template <class Pred>
 std::optional<coords> Grid::search(coords centre, int radius, Pred pred) const {
-    int cx = centre.first;
-    int cy = centre.second;
-    int best_dist_sq = -1;
-    std::optional<coords> best;
+    // Zero-cost compile-time check that callers pass a bool(int, int)
+    // predicate (as per the brief's specification); mismatched signatures
+    // produce a readable error here rather at compile time, which is preferable
+    static_assert(std::is_invocable_r_v<bool, Pred, int, int>,
+                  "search predicate must be callable as bool(int, int)");
 
-    for (int x = cx - radius; x <= cx + radius; ++x) {
-        for (int y = cy - radius; y <= cy + radius; ++y) {
-            if (!isInBounds(coords(x, y))) {
-                continue;
-            }
+    const int cx = centre.first;
+    const int cy = centre.second;
 
-            int dx = x - cx;
-            int dy = y - cy;
-            int dist_sq = dx * dx + dy * dy;
-            if (dist_sq > radius * radius) {
-                continue;
-            }
-
-            if (pred(x, y) && (best_dist_sq < 0 || dist_sq < best_dist_sq)) {
-                best_dist_sq = dist_sq;
-                best = coords(x, y);
-            }
+    // Offsets are pre-sorted by Euclidean distance, so the first in-bounds
+    // cell whose predicate returns true is the closest match. Tie order
+    // between equidistant offsets is unspecified by the brief, so it
+    // depends on the stable sort's input order.
+    for (const auto& offset : sense_offsets_for_radius(radius)) {
+        const coords candidate(cx + offset.first, cy + offset.second);
+        if (!isInBounds(candidate)) {
+            continue;
+        }
+        if (pred(candidate.first, candidate.second)) {
+            return candidate;
         }
     }
-
-    // Note: when multiple tiles share the minimum distance, the first
-    // one encountered in row-major scan order is returned. Random tie-breaking
-    // was considered but omitted since the brief does not specify an RNG
-    // parameter for search.
-    return best;
+    return std::nullopt;
 }

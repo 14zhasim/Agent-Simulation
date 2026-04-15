@@ -766,3 +766,122 @@ TEST_CASE("search with predicate always false returns nullopt", "[grid][search]"
 
     REQUIRE_FALSE(result.has_value());
 }
+
+// --- Search optimisation ---------------------------------
+// These cases pin down behaviours that the bounding-box scan did not
+// distinguish: Euclidean ordering over Manhattan / row-major tie-breaks, early
+// exit on first match, and exhaustive brute-force equivalence on a seeded
+// layout.
+
+TEST_CASE("search picks the Euclidean-closest tile when Manhattan ties",
+          "[grid][search][optimised]") {
+    Grid grid(10, 10);
+    // From (5,5): (5,8) is Manhattan 3, Euclidean 3.00. (7,7) is Manhattan 4
+    // but Euclidean sqrt(8) = 2.83, so (7,7) is strictly closer. A row-major
+    // scan that tracks the first match with the lowest d_sq also picks (7,7),
+    // so this test is really pinning down Euclidean semantics for future
+    // readers rather than distinguishing the old impl from the new one.
+    grid.setLandTypeAt(coords(5, 8), LandType::Grass);
+    grid.setLandTypeAt(coords(7, 7), LandType::Grass);
+
+    auto result = grid.search(coords(5, 5), 5, [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Grass;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(*result == coords(7, 7));
+}
+
+TEST_CASE("search early-exits once a match is found", "[grid][search][optimised]") {
+    // A single match at distance 1. A brute-force scan visits every cell in
+    // the bounding box (~81 for radius 5), calling the predicate each time.
+    // The sorted-offset impl stops on first match, capping the call count
+    // much lower. The cap (10) flags regressions without over-constraining
+    // the exact offset-ordering tie-break.
+    Grid grid(11, 11);
+    grid.setLandTypeAt(coords(5, 6), LandType::Grass);
+
+    int calls = 0;
+    auto result = grid.search(coords(5, 5), 5, [&](int x, int y) {
+        ++calls;
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Grass;
+    });
+
+    REQUIRE(result.has_value());
+    REQUIRE(*result == coords(5, 6));
+    REQUIRE(calls <= 10);
+}
+
+namespace {
+
+/**
+ * Independent closest-grass brute force using only Grid's public API.
+ * The helper is still simple enough to audit without re-implementing
+ * the optimised search algorithm.
+ */
+std::optional<coords> brute_force_closest_grass(const Grid& grid, coords centre, int radius,
+                                                int grid_size) {
+    std::optional<coords> best;
+    int best_d_sq = -1;
+    for (int x = centre.first - radius; x <= centre.first + radius; ++x) {
+        for (int y = centre.second - radius; y <= centre.second + radius; ++y) {
+            if (x < 0 || x >= grid_size || y < 0 || y >= grid_size) {
+                continue;
+            }
+            const int dx = x - centre.first;
+            const int dy = y - centre.second;
+            const int d_sq = dx * dx + dy * dy;
+            if (d_sq > radius * radius) {
+                continue;
+            }
+            if (grid.getLandTypeAt(coords(x, y)) != LandType::Grass) {
+                continue;
+            }
+            if (best_d_sq < 0 || d_sq < best_d_sq) {
+                best_d_sq = d_sq;
+                best = coords(x, y);
+            }
+        }
+    }
+    return best;
+}
+
+/**
+ * Run the brute-force-vs-optimised comparison for a single (centre, radius) pair.
+ */
+void require_search_matches_brute_force(const Grid& grid, coords centre, int radius,
+                                        int grid_size) {
+    auto is_grass = [&](int x, int y) {
+        return grid.getLandTypeAt(coords(x, y)) == LandType::Grass;
+    };
+    const auto opt = grid.search(centre, radius, is_grass);
+    const auto bf = brute_force_closest_grass(grid, centre, radius, grid_size);
+    INFO("centre=(" << centre.first << "," << centre.second << ") r=" << radius);
+    REQUIRE(opt.has_value() == bf.has_value());
+    if (!opt) {
+        return;
+    }
+    const int dx_o = opt->first - centre.first;
+    const int dy_o = opt->second - centre.second;
+    const int dx_b = bf->first - centre.first;
+    const int dy_b = bf->second - centre.second;
+    REQUIRE(dx_o * dx_o + dy_o * dy_o == dx_b * dx_b + dy_b * dy_b);
+}
+
+}  // namespace
+
+TEST_CASE("search matches an independent brute-force baseline", "[grid][search][optimised]") {
+    constexpr int kSize = 12;
+    Grid grid(kSize, kSize);
+    for (int x = 0; x < kSize; x += 3) {
+        for (int y = 0; y < kSize; y += 4) {
+            grid.setLandTypeAt(coords(x, y), LandType::Grass);
+        }
+    }
+
+    for (coords c : {coords(2, 2), coords(5, 5), coords(11, 0), coords(0, 11)}) {
+        for (int r : {1, 3, 6}) {
+            require_search_matches_brute_force(grid, c, r, kSize);
+        }
+    }
+}

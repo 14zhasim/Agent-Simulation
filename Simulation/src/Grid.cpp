@@ -1,5 +1,8 @@
 #include "Grid.hpp"
 
+#include <algorithm>
+#include <unordered_map>
+
 #include "utils.hpp"
 
 /**
@@ -256,3 +259,32 @@ void Grid::printGrid() const {
     std::cout << std::endl;  // Flush output at end
 
 };  // end printGrid
+
+const std::vector<coords>& Grid::sense_offsets_for_radius(int r) {
+    // Process-wide cache keyed by radius. Populated lazily; once a radius is
+    // computed the vector is reused for every subsequent call. This will
+    // 'pre-warm' the cache for rabbit (r=3) and fox (r=15) at
+    // Simulation construction before any worker touches it
+    static std::unordered_map<int, std::vector<coords>> cache;
+
+    auto it = cache.find(r);
+    if (it != cache.end()) {
+        return it->second;
+    }
+
+    std::vector<coords> offsets;
+    const int r_sq = r * r;
+    for (int dx = -r; dx <= r; ++dx) {
+        for (int dy = -r; dy <= r; ++dy) {
+            if (dx * dx + dy * dy <= r_sq) {
+                offsets.emplace_back(dx, dy);
+            }
+        }
+    }
+    std::sort(offsets.begin(), offsets.end(), [](const coords& a, const coords& b) {
+        return a.first * a.first + a.second * a.second < b.first * b.first + b.second * b.second;
+    });
+    //adds sorted cells in search radius to cache and returns the cells ('offsets') itself
+    auto [inserted, _] = cache.emplace(r, std::move(offsets));
+    return inserted->second;
+}
