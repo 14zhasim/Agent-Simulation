@@ -54,7 +54,9 @@ TEST_CASE("parse_args: no flags requests help", "[args]") {
     FakeArgv f({});
     bool show_help = false;
     (void)parse_args(f.argc(), f.argv(), show_help);
-    CHECK(show_help == true);
+    CHECK(show_help == true); 
+    // This is the bool used in app/EcoSim.cpp to dictate whether 
+    // the std::cout the help message
 }
 
 TEST_CASE("parse_args: -h alone requests help", "[args]") {
@@ -146,7 +148,7 @@ TEST_CASE("parse_args: very large numeric values parse without overflow", "[args
 }
 
 TEST_CASE("print_help: describes every flag and shows usage + example", "[args][help]") {
-    // Regression guard: if a new flag is ever added to SimConfig, this test
+    // if a new flag is ever added to SimConfig, this test
     // fails unless print_help is updated to document it. Similarly for the
     // structural sections (Usage line, Example line).
     std::ostringstream os;
