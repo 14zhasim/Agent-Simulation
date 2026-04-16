@@ -14,12 +14,12 @@
  * energy, thirst, libido, wait_time, current behavioural state) alongside
  * a block of heritable traits fixed at birth (`const Genes genes_`).
  *
- * A tick runs in two halves. `update()` applies the passive deltas on
+ * A tick runs in two halves. `update()` applies the passive update on
  * every animal (brief p.12). `seek()`, `move()`, and `interact()` then
  * run the active phases for animals whose `is_ready()` returns true.
- * Species-specific constants and behaviours are exposed as virtual
- * methods so the base class can drive the tick loop without knowing the
- * concrete type.
+ * Species-specific constants and behaviours are virtual methods so the
+ * base class can progress with the tick loop without needing to
+ * know its exact type.
  */
 class Animal {
    public:
@@ -43,8 +43,7 @@ class Animal {
 
     // Copy/move construction are defaulted (grid_ and rng_ are non-owning
     // references, other members are copyable). Assignment is
-    // deleted because `const genes_` cannot be reassigned, which also makes
-    // the defaulted assignment operators ill-formed.
+    // deleted because `const genes_` cannot be reassigned
     Animal(const Animal&) = default;
     Animal(Animal&&) = default;
     Animal& operator=(const Animal&) = delete;
@@ -69,25 +68,24 @@ class Animal {
      * @brief Run this animal's seek phase for the current tick. Decides the
      * animal's state for the tick and then invokes the matching seek hook
      * ('hook' refers to corresponding seek function called based on animal's state).
-     * Callers should only call this on animals where `is_ready()` returns
-     * true.
+     * Callers only call this on animals where `is_ready()` returns true.
      */
     void seek();
 
     /**
      * @brief Run this animal's move phase for the current tick. Dispatches
-     * to the state-specific move hook, then debits the movement energy
+     * to the state-specific move hook, then applies the movement energy
      * penalty once if the hook actually changed the animal's position
-     * (brief p.13). An animal whose energy reaches <= 0 during move is
-     * marked Dead here for consistency, so the same tick's `interact()`
-     * skips its hook through the Dead switch.
+     * (brief p.13). Moreover, an animal whose energy reaches <= 0 during move
+     * is marked Dead here for consistency, so the same tick's `interact()`
+     * skips its hook through the Dead switch/case.
      */
     void move();
 
     /**
      * @brief Run this animal's interact phase for the current tick.
      * Dispatches to the state-specific interact hook. Idle and Scared have
-     * no interact action (brief pp.15, 19); Dead is a no-op.
+     * no interact action (brief pp.15, 19); Dead is a  (i.e. no-operation).
      */
     void interact();
 
@@ -139,13 +137,20 @@ class Animal {
     /// apply the movement energy penalty; `Animal::move()` handles that
     /// centrally so every move hook inherits the debit.
     void move_idle();
+
+    /// Pick with uniform distribution from the legal moves of `pos_` 
+    /// (using `blocked_tiles()`) and assign one to `pos_`. 
+    /// No-op (no operation) when no legal moves exist. Used by
+    /// `move_*()' functions. Movement energy penalty applied in `Animal::move()`.
+    void take_random_step();
+
     /// Shared across species (brief §2.2.4). TODO: implement next commit.
     void move_thirsty();
     virtual void move_hungry() = 0;
     virtual void move_libidinous() = 0;
-    virtual void move_scared() {} // kept so that switch/case for move() and seek()
-    // step can be implemented in base animal class for extensibility - only rabbit class 
-    // will override with its own implementation 
+    virtual void move_scared() {}  // kept so that switch/case for move() and seek()
+    // step can be implemented in base animal class for extensibility - only rabbit class
+    // will override with its own implementation
 
     // --- Per-state interact hooks ---
 
@@ -174,4 +179,9 @@ class Animal {
     float libido_;
     int wait_time_;
     State state_ = State::Idle;
+
+    /// Coordinate that the seek phase chose in a given tick, read by the move 
+    /// phase. Cleared at the top of `seek()` so a stale value cannot leak across
+    /// state transitions.
+    std::optional<coords> target_;
 };

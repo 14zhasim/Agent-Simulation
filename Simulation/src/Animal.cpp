@@ -38,7 +38,7 @@ void Animal::transition_state() {
     // over hunger)
     //
     // Scope for this commit is the first four states only. The Libidinous
-    // branch (brief §2.4) slots in as a new else-if between Hungry and
+    // branch (brief §2.4) is a new else-if between Hungry and
     // Idle; rabbits override this method later to inject Scared above the
     // whole chain (brief p.19).
 
@@ -51,7 +51,7 @@ void Animal::transition_state() {
     }
 
     // Thirsty uses a strict inequality. Figure 3 asks "Thirst ABOVE
-    // threshold?", so thirst exactly at the threshold does NOT count and
+    // threshold?", so thirst exactly at the threshold does not count and
     // falls through to the next branch.
     if (thirst_ > genes_.thirst_threshold) {
         state_ = State::Thirsty;
@@ -71,6 +71,7 @@ void Animal::transition_state() {
 }
 
 void Animal::seek() {
+    target_.reset();
     transition_state();
     switch (state_) {
         case State::Idle: /* no seek_idle() per brief p.15 */
@@ -88,7 +89,7 @@ void Animal::seek() {
             seek_scared();
             break;
         case State::Dead: /* defensive no-op; Simulation's is_ready() beforehand
-                             normally stops from getting here at all. */
+                             normally stops us from getting here at all. */
             break;
     }
 }
@@ -117,9 +118,9 @@ void Animal::move() {
     // Central movement energy penalty (brief p.13). Only charged when the
     // hook actually changed pos_. If the debit drives energy to zero or
     // below, mark the animal Dead right now so the same tick's interact()
-    // scaffold skips the hook through its Dead switch arm. Without this,
-    // a would-be-dead animal would still eat or drink on its way out, and
-    // another animal's target re-verification interact with a dead animal.
+    // skips the hook by using its Dead switch/case. Without this,
+    // a technically dead animal would still eat or drink on its way out, and
+    // another animal's target may interact with a dead animal.
     if (pos_ != before) {
         energy_ -= movement_energy_penalty();
         if (energy_ <= 0.0F) {
@@ -163,21 +164,24 @@ void Animal::interact_thirsty() {
 
 void Animal::move_idle() {
     // Brief §2.2.2: stay still or take a random step with probability
-    // equal to restlessness. Restlessness is clamped to [0, 1] when genes
-    // are generated, so it can go straight into a bernoulli draw.
+    // equal to restlessness. Restlessness is set to [0, 1] when genes
+    // are generated, so a bernoulli distribution is appropriate.
     std::bernoulli_distribution take_step(genes_.restlessness);
     if (!take_step(rng_)) {
         return;
     }
+    take_random_step();
+}
 
+void Animal::take_random_step() {
+    // Uniform pick from set of legal moves. Energy depletion is applied in
+    // Animal::move() centrally so every caller (move_idle plus the nullopt
+    // fallbacks in move_hungry / move_thirsty / move_libidinous) shares
+    // one consistent penalty.
     const auto legal = grid_.getLegalMoves(pos_, blocked_tiles());
     if (legal.empty()) {
         return;
     }
-
     std::uniform_int_distribution<std::size_t> pick(0, legal.size() - 1);
     pos_ = legal[pick(rng_)];
-
-    // The energy debit for this step is applied in Animal::move(), not
-    // here, so every move hook shares one consistent debit.
 }
