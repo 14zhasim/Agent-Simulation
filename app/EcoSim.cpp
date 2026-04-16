@@ -1,9 +1,33 @@
+#include <algorithm>
 #include <exception>
 #include <iostream>
 #include <random>
+#include <vector>
 
+#include "Genes.hpp"
 #include "Grid.hpp"
 #include "SimConfig.hpp"
+#include "Simulation.hpp"
+#include "utils.hpp"
+
+namespace {
+
+Genes random_seed_genes(Rng& rng) {
+    std::uniform_real_distribution<float> uniform01(0.0F, 1.0F);
+    std::normal_distribution<float> libido_change(0.08F, 0.01F);
+    std::normal_distribution<float> action_delay(15.0F, 3.0F);
+
+    Genes g{};
+    g.energy_threshold = uniform01(rng);
+    g.thirst_threshold = uniform01(rng);
+    g.libido_threshold = uniform01(rng);
+    g.restlessness = uniform01(rng);
+    g.libido_change_per_tick = std::max(0.0001F, libido_change(rng));
+    g.action_delay = std::max(0.5F, action_delay(rng));
+    return g;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     bool show_help = false;
@@ -23,8 +47,8 @@ int main(int argc, char** argv) {
 
     // Necessary (but not sufficient) feasibility check: reject obvious
     // over-requests up front with a clear message before any partial grid
-    // mutation. Non-obvious failures (e.g. pond fragmentation squeezing later
-    // ponds) are still caught by the exception handler below.
+    // mutation. Non-obvious failures (e.g. pond fragmentation squeezing
+    // later ponds) are still caught by the exception handler below.
     const std::size_t total_requested =
         cfg.num_grass + cfg.num_bush + cfg.num_ponds * cfg.pool_size;
     const std::size_t total_cells = cfg.grid_width * cfg.grid_height;
@@ -41,19 +65,37 @@ int main(int argc, char** argv) {
     try {
         Grid grid(cfg.grid_width, cfg.grid_height);
 
-        // Ponds first so each pond gets first pick of contiguous Ground space
-        // and is most likely to fill to its requested size. Separate pond
-        // calls may produce visually-merged water bodies if their seed tiles
-        // happen to land adjacent; the brief does not require pond separation
-        // and flood-fill within each call remains contiguous, so this outcome is
-        // accepted.
+        // Ponds first so each pond gets first pick of contiguous Ground
+        // space and is most likely to fill to its requested size.
         for (std::size_t i = 0; i < cfg.num_ponds; ++i) {
             grid.placeWater(cfg.pool_size, rng);
         }
         grid.placeNTiles(cfg.num_grass, LandType::Grass, rng);
         grid.placeNTiles(cfg.num_bush, LandType::Bush, rng);
 
-        grid.printGrid();
+        // Pre-compute rabbit spawn positions on the local grid while it
+        // is still mutable; the grid moves into Simulation next. Using
+        // getRandomGroundTile for now; a general valid-tile helper will
+        // replace it once foxes arrive (brief §3.1) with different
+        // blocked tiles.
+        std::vector<coords> positions;
+        positions.reserve(cfg.num_rabbits);
+        for (std::size_t i = 0; i < cfg.num_rabbits; ++i) {
+            positions.push_back(grid.getRandomGroundTile(rng));
+        }
+
+        Simulation sim(std::move(grid), rng, cfg.output_interval);
+
+        // Draw genes into a named variable before the call so the
+        // evaluation order of the two RNG-consuming draws (genes here,
+        // transient levels inside add_rabbit) is deterministic under a
+        // fixed seed. 
+        for (std::size_t i = 0; i < cfg.num_rabbits; ++i) {
+            const Genes g = random_seed_genes(rng);
+            sim.add_rabbit(positions[i], g);
+        }
+
+        sim.run(cfg.timesteps);
     } catch (const std::exception& e) {
         std::cerr << "Error setting up grid: " << e.what() << "\n";
         return 1;
