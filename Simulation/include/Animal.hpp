@@ -118,7 +118,8 @@ class Animal {
 
     // --- Per-state seek hooks ---
 
-    /// Shared across species (brief §2.2.4). TODO: implement next commit.
+    /// Shared across species (brief §2.2.4): store the closest water tile
+    /// in sense radius into target_, or leave nullopt if none is found.
     void seek_thirsty();
     /// Per-species hook; rabbits look for grass (brief §2.2.3), foxes for
     /// rabbits (brief p.18).
@@ -144,7 +145,11 @@ class Animal {
     /// `move_*()' functions. Movement energy penalty applied in `Animal::move()`.
     void take_random_step();
 
-    /// Shared across species (brief §2.2.4). TODO: implement next commit.
+    /// Shared across species (brief §2.2.4): stay still if already
+    /// adjacent to water; otherwise step towards target_ using
+    /// plotNextMove, or fall back to take_random_step when seek left
+    /// target_ empty. Movement energy penalty is applied centrally in
+    /// `Animal::move()`.
     void move_thirsty();
     virtual void move_hungry() = 0;
     virtual void move_libidinous() = 0;
@@ -154,7 +159,9 @@ class Animal {
 
     // --- Per-state interact hooks ---
 
-    /// Shared across species (brief §2.2.4). TODO: implement next commit.
+    /// Shared across species (brief §2.2.4): when adjacent to
+    /// a water tile, reset thirst_ to 0. Water is infinite, so
+    /// no change applied to Grid cell/tile.
     void interact_thirsty();
     virtual void interact_hungry() = 0;
     virtual void interact_libidinous() = 0;

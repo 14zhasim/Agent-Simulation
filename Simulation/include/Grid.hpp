@@ -156,6 +156,20 @@ class Grid {
     std::vector<coords> getLegalMoves(coords location,
                                       const std::vector<LandType>& forbiddenTypes) const;
 
+    /**
+     * @brief Return true if any of the four cardinal neighbours of `location` is a Water tile.
+     *
+     * Diagonals are NOT treated as adjacent (brief §2.2.4: "Adjacency should
+     * not include diagonals"). Used by the shared Thirsty move and interact
+     * hooks on Animal. Out-of-bounds neighbours are
+     * skipped silently rather than throwing.
+     *
+     * @param location Cell whose neighbours are inspected (typically the
+     *                 animal's current position).
+     * @return true if at least one cardinal neighbour is Water; false otherwise.
+     */
+    [[nodiscard]] bool is_adjacent_to_water(coords location) const;
+
    private:
     // Grid parameters
     size_t size_x, size_y;

@@ -151,15 +151,30 @@ void Animal::interact() {
 }
 
 void Animal::seek_thirsty() {
-    // TODO: implement next commit; brief §2.2.4.
+    target_ = grid_.search(pos_, sense_radius(), [&](int x, int y) {
+        return grid_.getLandTypeAt({x, y}) == LandType::Water;
+    });
 }
 
 void Animal::move_thirsty() {
-    // TODO: implement next commit; brief §2.2.4.
+    if (grid_.is_adjacent_to_water(pos_)) {
+        return;
+    }
+    if (!target_.has_value()) {
+        take_random_step();
+        return;
+    }
+    // plotNextMove returns start if every legal move is blocked; the
+    // Animal::move() scaffold's pos_ != before guard then skips the
+    // energy penalty.
+    pos_ = grid_.plotNextMove(pos_, *target_, blocked_tiles(),
+                              /*moveTowards=*/true);
 }
 
 void Animal::interact_thirsty() {
-    // TODO: implement next commit; brief §2.2.4.
+    if (grid_.is_adjacent_to_water(pos_)) {
+        thirst_ = 0.0F;
+    }
 }
 
 void Animal::move_idle() {

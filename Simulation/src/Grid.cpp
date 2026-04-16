@@ -224,6 +224,16 @@ bool Grid::isLegalLocation(coords location, const std::vector<LandType>& forbidd
 
 };  // end isLegalLocation
 
+bool Grid::is_adjacent_to_water(coords location) const {
+    for (const auto& offset : moveVector) {
+        coords neighbour(location.first + offset.first, location.second + offset.second);
+        if (isInBounds(neighbour) && getLandTypeAt(neighbour) == LandType::Water) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Grid::isInBounds(coords location) const {
     return (location.first >= 0 && location.first < size_x && location.second >= 0 &&
             location.second < size_y);
@@ -265,6 +275,7 @@ const std::vector<coords>& Grid::sense_offsets_for_radius(int r) {
     // computed the vector is reused for every subsequent call. This will
     // 'pre-warm' the cache for rabbit (r=3) and fox (r=15) at
     // Simulation construction before any worker touches it
+    // in future, both animals can look up cells in radius in O(1)!
     static std::unordered_map<int, std::vector<coords>> cache;
 
     auto it = cache.find(r);
