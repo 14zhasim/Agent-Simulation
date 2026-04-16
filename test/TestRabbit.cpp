@@ -95,13 +95,28 @@ TEST_CASE("Two rabbits hold independent genes copies", "[rabbit][ctor]") {
 // --- Hungry behaviour (brief §2.2.3) ---------------------------------------
 
 namespace {
-// Genes that route a rabbit with low energy to Hungry: thirst_threshold high, 
-// energy_threshold above the test starting energy, libido_threshold above 1 
+// Genes that route a rabbit with low energy to Hungry: thirst_threshold high,
+// energy_threshold above the test starting energy, libido_threshold above 1
 // (libido never trips), restlessness=1 so move_idle / random fallbacks always step.
 Genes hungry_genes() {
     return Genes{/*action_delay=*/1.0F,
                  /*energy_threshold=*/0.5F,
                  /*thirst_threshold=*/0.9F,
+                 /*libido_threshold=*/0.99F,
+                 /*libido_change_per_tick=*/0.0F,
+                 /*restlessness=*/1.0F};
+}
+
+// Genes that route a rabbit with elevated thirst to Thirsty:
+// thirst_threshold = 0.4 so a start thirst of 0.5 trips Thirsty;
+// energy_threshold low so Hungry never fires (belt-and-braces, though
+// Thirsty outranks Hungry in transition_state anyway); libido_threshold
+// above 1 so Libidinous never fires; restlessness = 1 to match the
+// hungry_genes convention (irrelevant to Thirsty behaviour).
+Genes thirsty_genes() {
+    return Genes{/*action_delay=*/1.0F,
+                 /*energy_threshold=*/0.1F,
+                 /*thirst_threshold=*/0.4F,
                  /*libido_threshold=*/0.99F,
                  /*libido_change_per_tick=*/0.0F,
                  /*restlessness=*/1.0F};
@@ -324,4 +339,150 @@ TEST_CASE("two rabbits on one grass tile: only the first eater wins",
     REQUIRE(second.energy() == 0.3F);
     REQUIRE(grid.getLandTypeAt(coords(2, 2)) == LandType::Ground);
     REQUIRE(grid.count_available_grass() == 0);
+}
+
+TEST_CASE("seek_thirsty sets target so the next move steps towards closest water",
+          "[rabbit][thirsty][seek]") {
+    // Brief §2.2.4 seek step: closest water within sense radius. Water at
+    // (3, 5) is 2 tiles north of the rabbit at (3, 3); plotNextMove with
+    // rabbit's blocked_tiles ({Water}) steps the rabbit north by one.
+    Rng rng(42);
+    Grid grid(7, 7);
+    grid.setLandTypeAt(coords(3, 5), LandType::Water);
+    Rabbit r(grid, rng, thirsty_genes(), coords(3, 3),
+             /*energy=*/0.8F, /*thirst=*/0.5F, 0.0F, /*wait_time=*/0);
+
+    r.seek();
+    REQUIRE(r.state() == Animal::State::Thirsty);
+
+    r.move();
+
+    REQUIRE(r.position() == coords(3, 4));
+}
+
+TEST_CASE("seek_thirsty leaves target nullopt when no water is in radius",
+          "[rabbit][thirsty][seek]") {
+    // Sense radius is 3 and rabbit at (3, 3); a single water tile at
+    // (6, 6) sits outside the Euclidean radius. seek_thirsty results in
+    // nullopt; move_thirsty's nullopt branch falls back to
+    // take_random_step, which manifests as a one-tile cardinal move.
+    Rng rng(42);
+    Grid grid(7, 7);
+    grid.setLandTypeAt(coords(6, 6), LandType::Water);
+    Rabbit r(grid, rng, thirsty_genes(), coords(3, 3), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    REQUIRE(r.state() == Animal::State::Thirsty);
+
+    const coords before = r.position();
+    r.move();
+
+    REQUIRE(r.position() != before);
+    const int dx = std::abs(r.position().first - before.first);
+    const int dy = std::abs(r.position().second - before.second);
+    REQUIRE(dx + dy == 1);
+}
+
+TEST_CASE("move_thirsty stays still when already cardinally adjacent to water",
+          "[rabbit][thirsty][move]") {
+    // Brief §2.2.4: "If it is already adjacent to a water tile then it
+    // does not need to move." No move means no movement energy penalty.
+    Rng rng(42);
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(2, 3), LandType::Water);  // one tile north
+    Rabbit r(grid, rng, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    REQUIRE(r.state() == Animal::State::Thirsty);
+    const float energy_before = r.energy();
+    r.move();
+
+    REQUIRE(r.position() == coords(2, 2));
+    REQUIRE(r.energy() == energy_before);
+}
+
+TEST_CASE("move_thirsty steps one tile towards the chosen water target",
+          "[rabbit][thirsty][move]") {
+    // Water at (3, 5) is 2 tiles north of the rabbit at (3, 3). The
+    // rabbit must step north once and pay one movement penalty.
+    Rng rng(42);
+    Grid grid(7, 7);
+    grid.setLandTypeAt(coords(3, 5), LandType::Water);
+    Rabbit r(grid, rng, thirsty_genes(), coords(3, 3), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    r.move();
+
+    REQUIRE(r.position() == coords(3, 4));
+    REQUIRE_THAT(r.energy(), WithinAbs(0.8F - r.movement_energy_penalty(), 1e-5));
+}
+
+TEST_CASE("move_thirsty takes a random step when no water target was found",
+          "[rabbit][thirsty][move]") {
+    // No water at all on the grid; target is nullopt; random-step fallback
+    // produces a one-tile cardinal move from (2, 2).
+    Rng rng(42);
+    Grid grid(5, 5);
+    Rabbit r(grid, rng, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    const coords before = r.position();
+    r.move();
+
+    REQUIRE(r.state() == Animal::State::Thirsty);
+    REQUIRE(r.position() != before);
+    const int dx = std::abs(r.position().first - before.first);
+    const int dy = std::abs(r.position().second - before.second);
+    REQUIRE(dx + dy == 1);
+}
+
+TEST_CASE("interact_thirsty sets thirst to zero when adjacent to water",
+          "[rabbit][thirsty][interact]") {
+    // Brief §2.2.4: drink and reset thirst. Rabbit starts adjacent to
+    // the water at (2, 3); move_thirsty's adjacency guard keeps the
+    // rabbit put; interact_thirsty zeroes thirst.
+    Rng rng(42);
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(2, 3), LandType::Water);
+    Rabbit r(grid, rng, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    r.move();
+    r.interact();
+
+    REQUIRE(r.thirst() == 0.0F);
+}
+
+TEST_CASE("interact_thirsty is a no-op when not adjacent to water", "[rabbit][thirsty][interact]") {
+    // Defensive case: Thirsty rabbit with no reachable water. move_thirsty
+    // takes a random step; interact_thirsty is called but must leave
+    // thirst unchanged because the rabbit is not  adjacent to
+    // any water tile.
+    Rng rng(42);
+    Grid grid(5, 5);
+    Rabbit r(grid, rng, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    r.move();
+    const float thirst_before = r.thirst();
+    r.interact();
+
+    REQUIRE(r.thirst() == thirst_before);
+}
+
+TEST_CASE("interact_thirsty does not consume the water tile", "[rabbit][thirsty][interact]") {
+    // Brief §2.2.4: "Unlike food tiles, water is not considered a finite
+    // resource, and does not get used up when an animal drinks from it."
+    // After the rabbit drinks, the water tile must remain Water on the Grid.
+    Rng rng(42);
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(2, 3), LandType::Water);
+    Rabbit r(grid, rng, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+
+    r.seek();
+    r.move();
+    r.interact();
+
+    REQUIRE(r.thirst() == 0.0F);
+    REQUIRE(grid.getLandTypeAt(coords(2, 3)) == LandType::Water);
 }

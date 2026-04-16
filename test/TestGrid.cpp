@@ -885,3 +885,66 @@ TEST_CASE("search matches an independent brute-force baseline", "[grid][search][
         }
     }
 }
+
+// ===================================
+// is_adjacent_to_water (brief §2.2.4)
+// ===================================
+
+TEST_CASE("is_adjacent_to_water returns true when any cardinal neighbour is water",
+          "[grid][adjacent-water]") {
+    // Brief §2.2.4: adjacency is the 4 cardinal directions. Test each of
+    // them independently by placing a single Water tile at one 
+    // neighbour of (2, 2) per iteration.
+    const coords centre(2, 2);
+    const std::array<coords, 4> neighbours{coords(3, 2), coords(1, 2), coords(2, 3), coords(2, 1)};
+    for (const auto& n : neighbours) {
+        Grid grid(5, 5);
+        grid.setLandTypeAt(n, LandType::Water);
+        REQUIRE(grid.is_adjacent_to_water(centre));
+    }
+}
+
+TEST_CASE("is_adjacent_to_water returns false when no cardinal neighbour is water",
+          "[grid][adjacent-water]") {
+    // All-Ground 5x5 grid: every cardinal neighbour of (2, 2) is Ground.
+    Grid grid(5, 5);
+    REQUIRE_FALSE(grid.is_adjacent_to_water(coords(2, 2)));
+}
+
+TEST_CASE("is_adjacent_to_water ignores diagonal water tiles", "[grid][adjacent-water]") {
+    // Brief §2.2.4: "Adjacency should not include diagonals." Place Water
+    // at the four diagonals of (2, 2); adjacency must still return false.
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(1, 1), LandType::Water);
+    grid.setLandTypeAt(coords(3, 1), LandType::Water);
+    grid.setLandTypeAt(coords(1, 3), LandType::Water);
+    grid.setLandTypeAt(coords(3, 3), LandType::Water);
+    REQUIRE_FALSE(grid.is_adjacent_to_water(coords(2, 2)));
+}
+
+TEST_CASE("is_adjacent_to_water at a grid corner treats OOB neighbours as non-water",
+          "[grid][adjacent-water]") {
+    // (0, 0) has only two in-bounds cardinal neighbours: (1, 0) and (0, 1).
+    // Out of boundary neighbours (-1, 0) and (0, -1) must be silently skipped 
+    // without crashing. Place Water at the two in-bounds neighbours: adjacent.
+    // Clear them on a second grid: not adjacent.
+    Grid grid(3, 3);
+    grid.setLandTypeAt(coords(1, 0), LandType::Water);
+    grid.setLandTypeAt(coords(0, 1), LandType::Water);
+    REQUIRE(grid.is_adjacent_to_water(coords(0, 0)));
+
+    Grid empty(3, 3);
+    REQUIRE_FALSE(empty.is_adjacent_to_water(coords(0, 0)));
+}
+
+TEST_CASE("is_adjacent_to_water returns true when multiple cardinal neighbours are water",
+          "[grid][adjacent-water]") {
+    // Four water neighbours of (2, 2). Confirms the implementation is a
+    // short-circuit OR across the four cardinals, not a conjunction.
+    Grid grid(5, 5);
+    grid.setLandTypeAt(coords(1, 2), LandType::Water);
+    grid.setLandTypeAt(coords(3, 2), LandType::Water);
+    grid.setLandTypeAt(coords(2, 1), LandType::Water);
+    grid.setLandTypeAt(coords(2, 3), LandType::Water);
+    REQUIRE(grid.is_adjacent_to_water(coords(2, 2)));
+}
