@@ -1,22 +1,104 @@
 #pragma once
 
-#include "Grid.hpp"
+#include <memory>
+#include <vector>
 
+#include "Animal.hpp"
+#include "Genes.hpp"
+#include "Grid.hpp"
+#include "utils.hpp"
+
+/**
+ * @brief Owns Grid, master RNG, and the animal container; drives the tick loop.
+ *
+ * Each tick runs `grid_.step()` once for world-level bookkeeping (grass
+ * regrowth), then the five animal stages: passive update on all animals,
+ * seek/move/interact on ready ones with barriers between, and an
+ * end-of-tick sweep that drops Dead animals from the container.
+ *
+ * Animals and Grid hold references back to this Simulation's storage; the
+ * class cannot be copied or moved without leaving those references
+ * dangling, so all four copy/move operations are deleted.
+ */
 class Simulation {
    public:
-    // explicit prevents accidental implicit conversion; without it, C++ would
-    // allow e.g. `Simulation sim = grid;` to silently construct a Simulation
-    // from a Grid, which is almost never intentional.
-    explicit Simulation(Grid &grid);
+    /**
+     * @param grid           Simulation takes a copy. Every Animal spawned
+     *                       through add_rabbit binds its Grid& to this
+     *                       Simulation's own copy, so the input Grid can
+     *                       go out of scope safely.
+     * @param rng            Master RNG; referenced by every Animal for
+     *                       randomised behaviour.
+     * @param print_interval Number of ticks between printGrid + population
+     *                       output (brief -i flag; default 10).
+     */
+    Simulation(Grid grid, Rng& rng, int print_interval = 10);
+
+    // Copy and move deleted: every Animal holds `Grid& grid_` bound to this
+    // Simulation's `grid_` member, and C++ references cannot be rebound.
+    // Any copy or move would leave those references pointing at freed
+    // storage on the moved-from Simulation, which is undefined behaviour.
+    // Forbidding the operations at compile time prevents the bug class
+    // entirely; the Simulation lifetime is already scope-bound to main().
+    Simulation(const Simulation&) = delete;
+    Simulation& operator=(const Simulation&) = delete;
+    Simulation(Simulation&&) = delete;
+    Simulation& operator=(Simulation&&) = delete;
+
+    // Defaulted destructor declared explicitly: the rule of five says that
+    // a class declaring any of the copy/move operations should also make
+    // its destructor intent explicit (cppcoreguidelines-special-member-
+    // functions). The default is fine here: grid_ is a value member,
+    // animals_ is a value vector of shared_ptrs, rng_ is a non-owning
+    // reference; all three clean themselves up without extra work.
+    ~Simulation() = default;
 
     /**
-     * Run the simulation for a number of timesteps
-     *
-     * @param timesteps The number of timesteps to run the simulation for.
+     * @brief Spawn a rabbit at `pos` with the given seed Genes. Draws
+     * initial transient state off the master RNG: energy, thirst, libido
+     * ~ U[0, 1] and wait_time ~ uniform int [0, lround(genes.action_delay)]
+     * (brief p.20). The new rabbit joins `animals_` and is registered with
+     * the per-cell view on Grid so radius queries can find it.
+     */
+    void add_rabbit(coords pos, Genes genes);
+
+    /**
+     * @brief Count living animals of a given species. Dead animals do not
+     * appear because the end-of-tick sweep removes them at the end of the
+     * tick they died in.
+     */
+    [[nodiscard]] std::size_t population(Species s) const;
+
+    /**
+     * @brief Run the simulation for `timesteps` ticks. Prints the grid and
+     * a population + grass summary every `print_interval_` ticks, matching
+     * brief §2.3's "rabbit population information to the output text at
+     * the bottom along with the food counter".
      */
     void run(int timesteps);
 
+    /**
+     * @brief Read-only access to the Simulation's internal Grid.
+     *
+     * Exposed so tests can observe per-cell animal registration through
+     * `getTotalRabbitsAt`, and so later sections (§4 outputs) can read
+     * grass counts without a per-field accessor. Returning by `const&`
+     * forbids external mutation; internal code uses the private `grid_`
+     * directly when it needs to mutate.
+     */
+    [[nodiscard]] const Grid& grid() const { return grid_; }
+
    private:
-    Grid grid;
-    int printInterval = 10;
+    /// One full tick: world-level grass regrowth step, then five animal stages.
+    void tick();
+    void passive_phase();
+    void seek_phase();
+    void move_phase();
+    void interact_phase();
+    void end_of_tick();
+
+    Grid grid_;
+    Rng& rng_;
+    std::vector<std::shared_ptr<Animal>> animals_;
+    int print_interval_;
 };
