@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
+#include <memory>
 
 #include "Grid.hpp"
+#include "Rabbit.hpp"
 
 // ============================================================
 // Grid construction and basic cell access
@@ -893,7 +895,7 @@ TEST_CASE("search matches an independent brute-force baseline", "[grid][search][
 TEST_CASE("is_adjacent_to_water returns true when any cardinal neighbour is water",
           "[grid][adjacent-water]") {
     // Brief §2.2.4: adjacency is the 4 cardinal directions. Test each of
-    // them independently by placing a single Water tile at one 
+    // them independently by placing a single Water tile at one
     // neighbour of (2, 2) per iteration.
     const coords centre(2, 2);
     const std::array<coords, 4> neighbours{coords(3, 2), coords(1, 2), coords(2, 3), coords(2, 1)};
@@ -925,7 +927,7 @@ TEST_CASE("is_adjacent_to_water ignores diagonal water tiles", "[grid][adjacent-
 TEST_CASE("is_adjacent_to_water at a grid corner treats OOB neighbours as non-water",
           "[grid][adjacent-water]") {
     // (0, 0) has only two in-bounds cardinal neighbours: (1, 0) and (0, 1).
-    // Out of boundary neighbours (-1, 0) and (0, -1) must be silently skipped 
+    // Out of boundary neighbours (-1, 0) and (0, -1) must be silently skipped
     // without crashing. Place Water at the two in-bounds neighbours: adjacent.
     // Clear them on a second grid: not adjacent.
     Grid grid(3, 3);
@@ -947,4 +949,160 @@ TEST_CASE("is_adjacent_to_water returns true when multiple cardinal neighbours a
     grid.setLandTypeAt(coords(2, 1), LandType::Water);
     grid.setLandTypeAt(coords(2, 3), LandType::Water);
     REQUIRE(grid.is_adjacent_to_water(coords(2, 2)));
+}
+
+// ============================================================
+// register_animal: per-cell occupants view registration
+// ============================================================
+
+TEST_CASE("register_animal makes the rabbit visible at its cell", "[grid][register-animal]") {
+    // Smallest happy path: one shared_ptr<Rabbit> registered at one
+    // cell shows up exactly once in getTotalRabbitsAt.
+    Rng rng(42);
+    Grid grid(5, 5);
+    auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
+}
+
+TEST_CASE("register_animal supports multiple rabbits on the same cell", "[grid][register-animal]") {
+    // Brief p.7 figure 2 shows multiple animals per cell. Two
+    // separate shared_ptrs registered at the same cell must both count.
+    Rng rng(42);
+    Grid grid(5, 5);
+    auto r1 = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+    auto r2 = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r1));
+    grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r2));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(1, 1)) == 2);
+}
+
+TEST_CASE("register_animal works at a grid corner", "[grid][register-animal]") {
+    // Boundary cell (0, 0). Catches off-by-one indexing in coordToIndex.
+    Rng rng(42);
+    Grid grid(3, 3);
+    auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(0, 0), std::weak_ptr<Animal>(r));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(0, 0)) == 1);
+}
+
+// ============================================================
+// relocate_animal: per-cell occupants view relocation
+// ============================================================
+
+TEST_CASE("relocate_animal moves the rabbit between cells", "[grid][relocate-animal]") {
+    // One atomic call. Before: 1 at (2,2), 0 at (2,3).
+    // After: 0 at (2,2), 1 at (2,3).
+    Rng rng(42);
+    Grid grid(5, 5);
+    auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+
+    grid.relocate_animal(coords(2, 2), coords(2, 3), std::weak_ptr<Animal>(r));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 0);
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 3)) == 1);
+}
+
+TEST_CASE("relocate_animal with old==new leaves the count unchanged", "[grid][relocate-animal]") {
+    // Defensive case: caller (Simulation::move_phase) only fires this when
+    // before != after, but if old==new ever did slip through, the count
+    // must stay at 1, not double or zero.
+    Rng rng(42);
+    Grid grid(5, 5);
+    auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+
+    grid.relocate_animal(coords(2, 2), coords(2, 2), std::weak_ptr<Animal>(r));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
+}
+
+TEST_CASE("relocate_animal moves only the named rabbit, leaving others",
+          "[grid][relocate-animal]") {
+    // Two rabbits share cell (1, 1). Relocate r1 to (1, 2). Expected:
+    // (1, 1) drops 2 -> 1, (1, 2) goes 0 -> 1. Verifies the owner_before
+    // identity check picks out exactly one entry.
+    Rng rng(42);
+    Grid grid(5, 5);
+    auto r1 = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+    auto r2 = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r1));
+    grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r2));
+
+    grid.relocate_animal(coords(1, 1), coords(1, 2), std::weak_ptr<Animal>(r1));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(1, 1)) == 1);
+    REQUIRE(grid.getTotalRabbitsAt(coords(1, 2)) == 1);
+}
+
+TEST_CASE("relocate_animal silently handles an expired weak_ptr", "[grid][relocate-animal]") {
+    // If the source shared_ptr is destroyed before relocate runs, the
+    // weak_ptr is expired. The call must not throw; the destination cell
+    // ends up with an unusable entry that getTotalRabbitsAt filters out.
+    Rng rng(42);
+    Grid grid(5, 5);
+    std::weak_ptr<Animal> w;
+    {
+        auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+        w = r;
+    }  // r destroyed here; w is now expired
+
+    REQUIRE_NOTHROW(grid.relocate_animal(coords(2, 2), coords(2, 3), w));
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 3)) == 0);
+}
+
+// ============================================================
+// getTotalRabbitsAt: per-cell rabbit count (brief p.16)
+// ============================================================
+
+TEST_CASE("getTotalRabbitsAt returns 0 for an empty cell", "[grid][total-rabbits-at]") {
+    Grid grid(5, 5);
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 0);
+}
+
+TEST_CASE("getTotalRabbitsAt returns 1 for a single registered rabbit",
+          "[grid][total-rabbits-at]") {
+    // Smallest non-empty case under the dedicated tag for grouping.
+    Rng rng(42);
+    Grid grid(5, 5);
+    auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
+}
+
+TEST_CASE("getTotalRabbitsAt returns the correct count for multiple rabbits",
+          "[grid][total-rabbits-at]") {
+    // Three rabbits at the same cell. Confirms no double counting and
+    // no truncation.
+    Rng rng(42);
+    Grid grid(5, 5);
+    std::vector<std::shared_ptr<Rabbit>> rabbits;
+    for (int i = 0; i < 3; ++i) {
+        rabbits.push_back(
+            std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0));
+        grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbits.back()));
+    }
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 3);
+}
+
+TEST_CASE("getTotalRabbitsAt filters out expired weak_ptrs", "[grid][total-rabbits-at]") {
+    // Models a dead animal: Simulation has erased the shared_ptr but the
+    // weak_ptr is still in Grid's occupants. lock() returns null; the
+    // count must drop accordingly.
+    Rng rng(42);
+    Grid grid(5, 5);
+    {
+        auto r = std::make_shared<Rabbit>(grid, rng, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+        REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
+    }  // r destroyed here
+
+    REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 0);
 }
