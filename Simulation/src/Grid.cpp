@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "Animal.hpp"  // a->species() in getTotalRabbitsAt needs the full Animal type;
 #include "utils.hpp"
 
 /**
@@ -99,8 +100,17 @@ void Grid::placeWater(size_t num_tiles, std::mt19937& rand_gen) {
 }
 
 int Grid::getTotalRabbitsAt(coords location) const {
-    // To be filled in
-    return 0;
+    // Brief p.16: per-cell rabbit count for printGrid. Walk the cell's
+    // weak_ptr<Animal> view, lock each entry (skipping expired ones,
+    // which are dead animals whose shared_ptr Simulation has already
+    // erased), and count Rabbits.
+    int count = 0;
+    for (const auto& w : cells[coordToIndex(location)].occupants_) {
+        if (auto a = w.lock(); a && a->species() == Species::Rabbit) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 int Grid::getTotalFoxesAt(coords location) const {
@@ -232,6 +242,49 @@ bool Grid::is_adjacent_to_water(coords location) const {
         }
     }
     return false;
+}
+
+void Grid::register_animal(coords pos, std::weak_ptr<Animal> self) {
+    cells[coordToIndex(pos)].occupants_.push_back(std::move(self));
+}
+
+void Grid::relocate_animal(coords old_pos, coords new_pos, std::weak_ptr<Animal> self) {
+    // Caller (Simulation::move_phase) only fires this when the animal
+    // actually changed cell, but this is a defensive guardrail
+    if (old_pos == new_pos) {
+        return;
+    }
+
+    auto& old_occ = cells[coordToIndex(old_pos)].occupants_;
+
+    // Drop the entry pointing at `self` from the old cell's occupants,
+    // plus any expired weak_ptrs we run into along the way (opportunistic
+    // pruning, bounds the per-cell view's long-term growth without a
+    // separate cleanup pass).
+    //
+    // Identity check: weak_ptr has no operator==, so ensuring each animal
+    // is only pointed to by one cell is checking it has only 1 weak pointer:
+    // which is checking that the weak pointer created and the weak pointer in 
+    // the animal's previous cell's vector container have the same control block i.e.
+    // the 'same managed object' check with `!a.owner_before(b) &&
+    // !b.owner_before(a)`. owner_before is a strict ordering on the
+    // weak_ptrs' control-block addresses; both calls returning false
+    // means the addresses are equal, i.e. the weak_ptrs share a control
+    // block and therefore refer to the same animal. Cheaper than
+    // `w.lock() == self.lock()`, which would atomically inc/decrease
+    // the ref count on every comparison.
+
+    // then, the weak pointer to the animal from the animal's previous
+    // cell coordinate is remove
+    old_occ.erase(std::remove_if(old_occ.begin(), old_occ.end(),
+                                 [&](const std::weak_ptr<Animal>& w) {
+                                     return w.expired() ||
+                                            (!w.owner_before(self) && !self.owner_before(w));
+                                 }),
+                  old_occ.end());
+    
+    // add new weak pointer of that animal to its new grid cell's vector container of weak pointers
+    cells[coordToIndex(new_pos)].occupants_.push_back(std::move(self));
 }
 
 bool Grid::isInBounds(coords location) const {

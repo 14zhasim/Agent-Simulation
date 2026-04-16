@@ -4,11 +4,17 @@
 #include <array>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <random>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+
+// Forward declaration: Grid stores std::weak_ptr<Animal> per cell but never
+// calls Animal methods, so the full type is not needed at the header level.
+// Avoids a circular include with Animal.hpp, which already includes Grid.hpp.
+class Animal;
 
 using coords = std::pair<int, int>;
 
@@ -65,10 +71,14 @@ class Grid {
     void printGrid() const;
 
     /**
-     * @brief Get the number of rabbits occupying a given tile
+     * @brief Per-cell rabbit count for printGrid.
      *
-     * @param location
-     * @return int
+     * Iterates the cell's occupants view, locks each weak_ptr, and counts
+     * those whose species() reports Rabbit. Expired weak_ptrs (dead
+     * animals already erased from Simulation::animals_) are filtered out. 
+     *
+     * @param location Cell whose rabbit count is requested.
+     * @return Number of live rabbits currently registered at `location`.
      */
     int getTotalRabbitsAt(coords location) const;
 
@@ -170,6 +180,37 @@ class Grid {
      */
     [[nodiscard]] bool is_adjacent_to_water(coords location) const;
 
+    /**
+     * @brief Add `self` to the per-cell occupants view at `pos`.
+     *
+     * Called by `Simulation::add_rabbit` to make a freshly spawned animal
+     * visible to per-cell queries like `getTotalRabbitsAt` and to future
+     * radius searches that filter on Species. Grid does not own the
+     * animal: ownership stays on `Simulation::animals_` through a
+     * `shared_ptr`, and Grid only ever holds non-owning views.
+     *
+     * @param pos  Cell to register at; must be in bounds (throws via
+     *             coordToIndex otherwise).
+     * @param self Non-owning view of the animal being registered.
+     */
+    void register_animal(coords pos, std::weak_ptr<Animal> self);
+
+    /**
+     * @brief Move `self` from the occupants view at `old_pos` to the one
+     * at `new_pos`. Single atomic helper.
+     *
+     * Called by `Simulation::move_phase` after each animal's `move()`
+     * returns, when before- and after-positions differ. As a side effect,
+     * also prunes any expired weak_ptrs found in the old cell's vector,
+     * which bounds the per-cell view's growth over time without a
+     * separate cleanup pass. No-ops when `old_pos == new_pos`.
+     *
+     * @param old_pos Position the animal occupied prior to its move.
+     * @param new_pos Position the animal occupies after its move.
+     * @param self    Non-owning view of the animal being relocated.
+     */
+    void relocate_animal(coords old_pos, coords new_pos, std::weak_ptr<Animal> self);
+
    private:
     // Grid parameters
     size_t size_x, size_y;
@@ -180,6 +221,11 @@ class Grid {
     struct Cell {
         LandType type = LandType::Ground;
         int regrowth_timer = -1;
+        /// Non-owning views of every Animal currently standing on this cell.
+        /// Owned shared_ptrs live on Simulation::animals_; expired entries are
+        /// pruned opportunistically by relocate_animal, and readers like
+        /// getTotalRabbitsAt skip them through w.lock().
+        std::vector<std::weak_ptr<Animal>> occupants_;
     };
 
     std::vector<Cell> cells;
