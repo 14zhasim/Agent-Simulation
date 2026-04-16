@@ -22,6 +22,9 @@
 #   (e.g. Genes) where its suggested fix (std::move in the init list) is a
 #   no-op, and where performance-move-const-arg would then flag the same
 #   move as pointless. The two rules cannot both be satisfied on POD params.
+# - google-readability-todo: demands `TODO(name):` or `TODO(bug#):` parentheses
+#   format, but project convention uses plain `TODO:`. Conflict is genuine;
+#   disable the check rather than diverge from project style.
 Checks: >-
   google-*,
   modernize-*,
@@ -37,6 +40,7 @@ Checks: >-
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
   -cppcoreguidelines-non-private-member-variables-in-classes,
   -bugprone-easily-swappable-parameters,
-  -modernize-pass-by-value
+  -modernize-pass-by-value,
+  -google-readability-todo
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*'

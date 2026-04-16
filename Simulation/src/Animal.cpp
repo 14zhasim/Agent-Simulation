@@ -28,3 +28,156 @@ void Animal::update() {
 }
 
 bool Animal::is_ready() const { return wait_time_ == 0 && state_ != State::Dead; }
+
+void Animal::transition_state() {
+    // Implements figure 3 of the brief (§2.2.1) as a first-match-wins
+    // if/else chain. When multiple triggers fire at once (for example,
+    // thirst above threshold AND energy below threshold), the topmost
+    // branch wins, which matches figure 3's top-to-bottom arrows. This
+    // applies in the case of critical thresholds too (thirst takes precedence
+    // over hunger)
+    //
+    // Scope for this commit is the first four states only. The Libidinous
+    // branch (brief §2.4) slots in as a new else-if between Hungry and
+    // Idle; rabbits override this method later to inject Scared above the
+    // whole chain (brief p.19).
+
+    // Dead uses non-strict inequalities. Brief p.15: "energy falls to
+    // zero or the thirst reaches 1.0", so the exact-boundary values count
+    // as Dead. Hence <= on energy and >= on thirst.
+    if (thirst_ >= 1.0F || energy_ <= 0.0F) {
+        state_ = State::Dead;
+        return;
+    }
+
+    // Thirsty uses a strict inequality. Figure 3 asks "Thirst ABOVE
+    // threshold?", so thirst exactly at the threshold does NOT count and
+    // falls through to the next branch.
+    if (thirst_ > genes_.thirst_threshold) {
+        state_ = State::Thirsty;
+        return;
+    }
+
+    // Hungry mirrors the Thirsty wording ("Hunger ABOVE threshold?",
+    // which means energy BELOW the energy_threshold). Energy exactly at
+    // the threshold does not count.
+    if (energy_ < genes_.energy_threshold) {
+        state_ = State::Hungry;
+        return;
+    }
+
+    // Idle is the fallthrough. No trigger above fired.
+    state_ = State::Idle;
+}
+
+void Animal::seek() {
+    transition_state();
+    switch (state_) {
+        case State::Idle: /* no seek_idle() per brief p.15 */
+            break;
+        case State::Thirsty:
+            seek_thirsty();
+            break;
+        case State::Hungry:
+            seek_hungry();
+            break;
+        case State::Libidinous:
+            seek_libidinous();
+            break;
+        case State::Scared:
+            seek_scared();
+            break;
+        case State::Dead: /* defensive no-op; Simulation's is_ready() beforehand
+                             normally stops from getting here at all. */
+            break;
+    }
+}
+
+void Animal::move() {
+    const coords before = pos_;
+    switch (state_) {
+        case State::Idle:
+            move_idle();
+            break;
+        case State::Thirsty:
+            move_thirsty();
+            break;
+        case State::Hungry:
+            move_hungry();
+            break;
+        case State::Libidinous:
+            move_libidinous();
+            break;
+        case State::Scared:
+            move_scared();
+            break;
+        case State::Dead: /* defensive no-op */
+            break;
+    }
+    // Central movement energy penalty (brief p.13). Only charged when the
+    // hook actually changed pos_. If the debit drives energy to zero or
+    // below, mark the animal Dead right now so the same tick's interact()
+    // scaffold skips the hook through its Dead switch arm. Without this,
+    // a would-be-dead animal would still eat or drink on its way out, and
+    // another animal's target re-verification interact with a dead animal.
+    if (pos_ != before) {
+        energy_ -= movement_energy_penalty();
+        if (energy_ <= 0.0F) {
+            state_ = State::Dead;
+        }
+    }
+}
+
+void Animal::interact() {
+    switch (state_) {
+        case State::Idle: /* no interact_idle per brief p.15 */
+            break;
+        case State::Thirsty:
+            interact_thirsty();
+            break;
+        case State::Hungry:
+            interact_hungry();
+            break;
+        case State::Libidinous:
+            interact_libidinous();
+            break;
+        case State::Scared:
+        case State::Dead:
+            // Neither state runs an interact hook. Scared has no interact
+            // action per brief p.19; Dead is a defensive no-op.
+            break;
+    }
+}
+
+void Animal::seek_thirsty() {
+    // TODO: implement next commit; brief §2.2.4.
+}
+
+void Animal::move_thirsty() {
+    // TODO: implement next commit; brief §2.2.4.
+}
+
+void Animal::interact_thirsty() {
+    // TODO: implement next commit; brief §2.2.4.
+}
+
+void Animal::move_idle() {
+    // Brief §2.2.2: stay still or take a random step with probability
+    // equal to restlessness. Restlessness is clamped to [0, 1] when genes
+    // are generated, so it can go straight into a bernoulli draw.
+    std::bernoulli_distribution take_step(genes_.restlessness);
+    if (!take_step(rng_)) {
+        return;
+    }
+
+    const auto legal = grid_.getLegalMoves(pos_, blocked_tiles());
+    if (legal.empty()) {
+        return;
+    }
+
+    std::uniform_int_distribution<std::size_t> pick(0, legal.size() - 1);
+    pos_ = legal[pick(rng_)];
+
+    // The energy debit for this step is applied in Animal::move(), not
+    // here, so every move hook shares one consistent debit.
+}

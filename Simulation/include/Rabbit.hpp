@@ -22,4 +22,15 @@ class Rabbit : public Animal {
     /// in section 2.4). Stored now so no ripple change when 2.4 lands.
     static constexpr float kCriticalEnergy = 0.1F;
     static constexpr float kCriticalThirst = 0.9F;
+
+   protected:
+    // --- Hungry overrides (brief §2.2.3). TODO: implement next commit. ---
+    void seek_hungry() override;
+    void move_hungry() override;
+    void interact_hungry() override;
+
+    // --- Libidinous overrides (brief §2.4). TODO: implement next commit. ---
+    void seek_libidinous() override;
+    void move_libidinous() override;
+    void interact_libidinous() override;
 };

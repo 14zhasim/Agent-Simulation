@@ -10,3 +10,27 @@ const std::vector<LandType>& Rabbit::blocked_tiles() const {
     static const std::vector<LandType> kBlocked = {LandType::Water};
     return kBlocked;
 }
+
+void Rabbit::seek_hungry() {
+    // TODO: implement next commit; brief §2.2.3.
+}
+
+void Rabbit::move_hungry() {
+    // TODO: implement next commit; brief §2.2.3.
+}
+
+void Rabbit::interact_hungry() {
+    // TODO: implement next commit; brief §2.2.3.
+}
+
+void Rabbit::seek_libidinous() {
+    // TODO: implement next commit; brief §2.4.
+}
+
+void Rabbit::move_libidinous() {
+    // TODO: implement next commit; brief §2.4.
+}
+
+void Rabbit::interact_libidinous() {
+    // TODO: implement next commit; brief §2.4.
+}

@@ -8,15 +8,18 @@
 #include "utils.hpp"  // for Rng, Species
 
 /**
- * @brief Abstract base for all animal species.
+ * @brief Abstract base for every animal species on the grid.
  *
- * Holds transient state (position, energy, thirst, libido, wait_time,
- * current state) plus a `const Genes genes_` block of heritable traits.
- * Per-tick entry point is `update()`, which updates the transient levels and
- * decrements wait_time, as per brief p.12. Species-specific constants are
- * exposed through pure-virtual getters so that shared behaviour hooks,
- * added in section 2.2, can dispatch polymorphically on the concrete
- * species.
+ * Each animal holds transient state that changes every tick (position,
+ * energy, thirst, libido, wait_time, current behavioural state) alongside
+ * a block of heritable traits fixed at birth (`const Genes genes_`).
+ *
+ * A tick runs in two halves. `update()` applies the passive deltas on
+ * every animal (brief p.12). `seek()`, `move()`, and `interact()` then
+ * run the active phases for animals whose `is_ready()` returns true.
+ * Species-specific constants and behaviours are exposed as virtual
+ * methods so the base class can drive the tick loop without knowing the
+ * concrete type.
  */
 class Animal {
    public:
@@ -62,6 +65,32 @@ class Animal {
      */
     [[nodiscard]] bool is_ready() const;
 
+    /**
+     * @brief Run this animal's seek phase for the current tick. Decides the
+     * animal's state for the tick and then invokes the matching seek hook
+     * ('hook' refers to corresponding seek function called based on animal's state).
+     * Callers should only call this on animals where `is_ready()` returns
+     * true.
+     */
+    void seek();
+
+    /**
+     * @brief Run this animal's move phase for the current tick. Dispatches
+     * to the state-specific move hook, then debits the movement energy
+     * penalty once if the hook actually changed the animal's position
+     * (brief p.13). An animal whose energy reaches <= 0 during move is
+     * marked Dead here for consistency, so the same tick's `interact()`
+     * skips its hook through the Dead switch.
+     */
+    void move();
+
+    /**
+     * @brief Run this animal's interact phase for the current tick.
+     * Dispatches to the state-specific interact hook. Idle and Scared have
+     * no interact action (brief pp.15, 19); Dead is a no-op.
+     */
+    void interact();
+
     // --- Read-only accessors --------------------------------------------
 
     [[nodiscard]] coords position() const { return pos_; }
@@ -80,6 +109,53 @@ class Animal {
     [[nodiscard]] virtual const std::vector<LandType>& blocked_tiles() const = 0;
 
    protected:
+    /**
+     * @brief Decide the animal's state for the current tick, following
+     * figure 3 of the brief (§2.2.1). The base class routes to Dead,
+     * Thirsty, Hungry, or Idle. Subclasses may override to add
+     * species-specific routing above this chain (for example, to send a
+     * rabbit to Scared when a predator is near, brief p.19).
+     */
+    virtual void transition_state();
+
+    // --- Per-state seek hooks ---
+
+    /// Shared across species (brief §2.2.4). TODO: implement next commit.
+    void seek_thirsty();
+    /// Per-species hook; rabbits look for grass (brief §2.2.3), foxes for
+    /// rabbits (brief p.18).
+    virtual void seek_hungry() = 0;
+    /// Per-species hook; each species looks for a mate of its own kind
+    /// (brief §2.4).
+    virtual void seek_libidinous() = 0;
+    /// Default empty body; only rabbits can be Scared, so only rabbits
+    /// override (brief p.19).
+    virtual void seek_scared() {}
+
+    // --- Per-state move hooks ---
+
+    /// Idle behaviour (brief §2.2.2): stay still, or take a random step
+    /// with probability equal to the animal's restlessness. Does not
+    /// apply the movement energy penalty; `Animal::move()` handles that
+    /// centrally so every move hook inherits the debit.
+    void move_idle();
+    /// Shared across species (brief §2.2.4). TODO: implement next commit.
+    void move_thirsty();
+    virtual void move_hungry() = 0;
+    virtual void move_libidinous() = 0;
+    virtual void move_scared() {} // kept so that switch/case for move() and seek()
+    // step can be implemented in base animal class for extensibility - only rabbit class 
+    // will override with its own implementation 
+
+    // --- Per-state interact hooks ---
+
+    /// Shared across species (brief §2.2.4). TODO: implement next commit.
+    void interact_thirsty();
+    virtual void interact_hungry() = 0;
+    virtual void interact_libidinous() = 0;
+    // No interact_idle or interact_scared; these states have no interact
+    // action (brief pp.15, 19).
+
     // Species-wide constants identical across species. brief p.12, p.17.
     static constexpr float kEnergyPerTick = 0.0005F;
     static constexpr float kThirstPerTick = 0.001F;
