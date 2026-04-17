@@ -117,6 +117,25 @@ class Simulation {
      */
     [[nodiscard]] const Grid& grid() const { return grid_; }
 
+    /**
+     * @brief Test-only read-only access to the animals container.
+     *
+     * Parallelism tests compare per-animal post-state across serial and
+     * parallel phase runs; doing so needs indexed access to the container.
+     * Not part of the brief's public API.
+     */
+    [[nodiscard]] const std::vector<std::shared_ptr<Animal>>& animals_snapshot_for_testing() const {
+        return animals_;
+    }
+
+    /// Test-only entry points into individual tick phases. Parallelism tests
+    /// drive a single phase at a time on two Simulations (one serial, one
+    /// parallel) and compare outputs; exposing them avoids reproducing the
+    /// phase filter logic in test code.
+    void passive_phase_for_testing() { passive_phase(); }
+    void seek_phase_for_testing() { seek_phase(); }
+    void move_phase_for_testing() { move_phase(); }
+
    private:
     /// One full tick: world-level grass regrowth step, then five animal stages.
     void tick();
@@ -134,7 +153,8 @@ class Simulation {
     void emit(int tick);
 
     Grid grid_;
-    Rng& rng_;
+    Rng& rng_;                    ///< Master RNG, owned by caller.
+    ThreadLocalRng thread_rngs_;  ///< Per-thread pool seeded from rng_.
     std::vector<std::shared_ptr<Animal>> animals_;
     /// Buffered newborns produced during interact_phase. Merged into
     /// animals_ at end_of_tick so iteration over animals_ during the

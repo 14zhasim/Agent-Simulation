@@ -287,6 +287,19 @@ class Grid {
     [[nodiscard]] std::shared_ptr<Animal> find_alive_animal_at(coords pos,
                                                                Species target_species) const;
 
+    /**
+     * @brief Return (dx, dy) offsets covering all cells within Euclidean
+     * radius `r`, sorted by distance ascending. Cached per radius; the first
+     * call for a given `r` pays the O(r^2 log r) sort cost, subsequent calls
+     * return the existing vector.
+     *
+     * Used by the search() template so iteration visits cells nearest-first
+     * and can return on the first predicate match. Also called from
+     * Simulation's constructor to pre-warm the static cache before any
+     * parallel region could race on the first-write emplace.
+     */
+    static const std::vector<coords>& sense_offsets_for_radius(int r);
+
    private:
     // Grid parameters
     size_t size_x, size_y;
@@ -346,17 +359,6 @@ class Grid {
      * @throws out_of_range if location is out of bounds
      */
     size_t coordToIndex(coords location) const;
-
-    /**
-     * @brief Return (dx, dy) offsets covering all cells within Euclidean
-     * radius `r`, sorted by distance ascending. Cached per radius; the first
-     * call for a given `r` pays the O(r^2 log r) sort cost, subsequent calls
-     * return the existing vector.
-     *
-     * Used by the search() template so iteration visits cells nearest-first
-     * and can return on the first predicate match.
-     */
-    static const std::vector<coords>& sense_offsets_for_radius(int r);
 
 };  // end class Grid
 

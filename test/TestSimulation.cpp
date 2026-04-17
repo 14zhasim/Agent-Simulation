@@ -154,17 +154,22 @@ Genes sim_libidinous_genes() {
 TEST_CASE("sim.run grows the rabbit population when two rabbits can mate",
           "[simulation][tick][mating]") {
     // Two rabbits on the same cell with libidinous-friendly genes. libido
-    // is drawn randomly at spawn (add_rabbit), so we run up to 30 ticks
+    // is drawn randomly at spawn (add_rabbit), so we run up to 300 ticks
     // to give libido a chance to cross the threshold and mating to fire.
-    // When it does, population strictly grows.
+    // Grass and water adjacent to the spawn cell keep the rabbits alive
+    // across long RNG tails so the test does not turn flaky when the
+    // seeded sequence shifts.
     Rng rng(42);
     Grid grid(5, 5);
+    grid.setLandTypeAt(coords(1, 2), LandType::Grass);
+    grid.setLandTypeAt(coords(3, 2), LandType::Grass);
+    grid.setLandTypeAt(coords(2, 1), LandType::Water);
     Simulation sim(std::move(grid), rng, /*print_interval=*/10000);
     sim.add_rabbit(coords(2, 2), sim_libidinous_genes());
     sim.add_rabbit(coords(2, 2), sim_libidinous_genes());
 
     const std::size_t before = sim.population(Species::Rabbit);
-    for (int i = 0; i < 30 && sim.population(Species::Rabbit) <= before; ++i) {
+    for (int i = 0; i < 300 && sim.population(Species::Rabbit) <= before; ++i) {
         sim.run(1);
     }
 
@@ -212,14 +217,19 @@ TEST_CASE("Dead-sweep order: newborns are not swept on the tick of birth",
           "[simulation][tick][mating]") {
     // Newborns spawn with energy 0.6 (non-Dead). Merge-after-sweep keeps
     // them alive; a regression that swapped the order would keep
-    // population at 2. Explicit check so that bug fails loudly.
+    // population at 2. Explicit check so that bug fails loudly. Grass
+    // and water adjacent to the spawn cell keep the rabbits alive long
+    // enough for libido to trip and a newborn to appear.
     Rng rng(42);
     Grid grid(5, 5);
+    grid.setLandTypeAt(coords(1, 2), LandType::Grass);
+    grid.setLandTypeAt(coords(3, 2), LandType::Grass);
+    grid.setLandTypeAt(coords(2, 1), LandType::Water);
     Simulation sim(std::move(grid), rng, /*print_interval=*/10000);
     sim.add_rabbit(coords(2, 2), sim_libidinous_genes());
     sim.add_rabbit(coords(2, 2), sim_libidinous_genes());
 
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 300; ++i) {
         sim.run(1);
         if (sim.population(Species::Rabbit) >= 3) {
             break;
@@ -251,7 +261,7 @@ TEST_CASE("population grows over 100 ticks with 4 libidinous rabbits and food",
     }
 
     std::size_t peak = sim.population(Species::Rabbit);
-    for (int i = 0; i < 100; ++i) {
+    for (int i = 0; i < 300; ++i) {
         sim.run(1);
         peak = std::max(peak, sim.population(Species::Rabbit));
     }

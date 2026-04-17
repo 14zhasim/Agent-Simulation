@@ -10,7 +10,7 @@
 class Rabbit : public Animal {
    public:
     // Pass genes by reference for extensibility, if adding more traits in future
-    Rabbit(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
+    Rabbit(Grid& grid, ThreadLocalRng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
            const Genes& genes, coords pos, float energy, float thirst, float libido, int wait_time);
 
     [[nodiscard]] Species species() const override { return Species::Rabbit; }

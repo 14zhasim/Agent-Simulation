@@ -1,5 +1,7 @@
 #include "Simulation.hpp"
 
+#include <omp.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -29,15 +31,28 @@ void reject_if_blocked(const Grid& grid, coords pos, const std::vector<LandType>
 }  // namespace
 
 Simulation::Simulation(Grid grid, Rng& rng, int print_interval)
-    : grid_(std::move(grid)), rng_(rng), print_interval_(print_interval) {}
+    : grid_(std::move(grid)),
+      rng_(rng),
+      thread_rngs_(rng_, static_cast<std::size_t>(omp_get_max_threads())),
+      print_interval_(print_interval) {
+    // Pre-warm the sense_offsets_for_radius static cache before any
+    // parallel region could race on the first-write emplace. Rabbit uses
+    // r=3 and Fox uses r=15 (brief §3.1).
+    Grid::sense_offsets_for_radius(3);
+    Grid::sense_offsets_for_radius(15);
+}
 
 Simulation::Simulation(Grid grid, Rng& rng, CsvWriter& writer, int print_interval,
                        int visualisation_delay_ms)
     : grid_(std::move(grid)),
       rng_(rng),
+      thread_rngs_(rng_, static_cast<std::size_t>(omp_get_max_threads())),
       print_interval_(print_interval),
       writer_(&writer),
       visualisation_delay_ms_(visualisation_delay_ms) {
+    // Pre-warm cache for the same reason as the primary ctor.
+    Grid::sense_offsets_for_radius(3);
+    Grid::sense_offsets_for_radius(15);
     // Header goes out at construction so the CSV file is valid even if
     // run() is never called (zero-timestep case still leaves a parsable
     // file with one header line).
@@ -63,8 +78,8 @@ void Simulation::add_rabbit(coords pos, Genes genes) {
     std::uniform_int_distribution<int> wait_dist(0, action_delay_int);
     const int wait_time = wait_dist(rng_);
 
-    auto rabbit = std::make_shared<Rabbit>(grid_, rng_, pending_births_, genes, pos, energy, thirst,
-                                           libido, wait_time);
+    auto rabbit = std::make_shared<Rabbit>(grid_, thread_rngs_, pending_births_, genes, pos, energy,
+                                           thirst, libido, wait_time);
     animals_.push_back(rabbit);
     grid_.register_animal(pos, std::weak_ptr<Animal>(rabbit));
 }
@@ -81,8 +96,8 @@ void Simulation::add_fox(coords pos, Genes genes) {
     std::uniform_int_distribution<int> wait_dist(0, action_delay_int);
     const int wait_time = wait_dist(rng_);
 
-    auto fox = std::make_shared<Fox>(grid_, rng_, pending_births_, genes, pos, energy, thirst,
-                                     libido, wait_time);
+    auto fox = std::make_shared<Fox>(grid_, thread_rngs_, pending_births_, genes, pos, energy,
+                                     thirst, libido, wait_time);
     animals_.push_back(fox);
     grid_.register_animal(pos, std::weak_ptr<Animal>(fox));
 }
@@ -138,41 +153,83 @@ void Simulation::tick() {
 }
 
 void Simulation::passive_phase() {
-    // Clear the per-tick mating flag check before applying the passive
-    // update (brief §2.4). Folded into this single loop so the tick
-    // pays for one animal iteration rather than two.
+    // Clear the per-tick mating flag before applying the passive update
+    // (brief §2.4). Folded into this single loop so the tick pays for
+    // one animal iteration rather than two.
     //
-    // Then every animal updates its levels and wait_time every tick,
-    // including those that are not ready to act (brief p.12).
-    // Animal::update marks Dead on starvation or dehydration; the
-    // end-of-tick sweep removes them.
-    for (const auto& a : animals_) {
-        a->clear_mated_flag();
-        a->update();
+    // Each update writes only the animal's own transient state (energy,
+    // thirst, libido, wait_time, and state if starvation or dehydration
+    // fires) and draws no RNG, so the loop is embarrassingly parallel.
+    // Schedule is static because per-animal cost is balanced.
+    const std::size_t n = animals_.size();
+#pragma omp parallel for schedule(static)
+    for (std::size_t i = 0; i < n; ++i) {
+        animals_[i]->clear_mated_flag();
+        animals_[i]->update();
     }
 }
 
 void Simulation::seek_phase() {
-    for (const auto& a : animals_) {
-        if (a->is_ready()) {
-            a->seek();
+    // Seek writes only this->target_ and this->state_ per animal, and reads
+    // grid cells plus other animals' state_ through the animal-query helpers
+    // in transition_state's predicates. The cross-animal state_ reads race
+    // with self-writes during the same parallel region, which is why state_
+    // is std::atomic<State>; relaxed loads are enough because cross-phase
+    // ordering is handled by the implicit barrier at the end of this loop.
+    // The sense_offsets_for_radius static cache is pre-warmed in the
+    // Simulation ctor.
+    //
+    // Dynamic schedule because per-animal cost is imbalanced: a fox's r=15
+    // search scans roughly 710 offsets, a rabbit's r=3 scans 29. Static
+    // scheduling would leave fox-heavy threads starved.
+    const std::size_t n = animals_.size();
+#pragma omp parallel for schedule(dynamic)
+    for (std::size_t i = 0; i < n; ++i) {
+        if (animals_[i]->is_ready()) {
+            animals_[i]->seek();
         }
     }
 }
 
 void Simulation::move_phase() {
-    for (const auto& a : animals_) {
-        if (!a->is_ready()) {
+    // The hazard: Grid::relocate_animal writes two cells' occupants vectors
+    // per moved animal, so a naive parallel loop would race on std::vector
+    // mutation. Fix: each thread collects relocations into its own scratch
+    // bucket during the parallel for, and a single serial pass after the
+    // implicit barrier flushes every bucket to grid_.relocate_animal. The
+    // move() body itself is per-animal (writes own pos_, energy_, state_)
+    // and draws RNG through thread_rngs_, which is thread-safe (Task 1).
+    //
+    // Static schedule preserves animal-to-thread mapping so per-thread RNG
+    // streams are deterministic at fixed seed and fixed thread count.
+    struct Relocation {
+        coords before;
+        coords after;
+        std::shared_ptr<Animal> animal;
+    };
+    const std::size_t n = animals_.size();
+    std::vector<std::vector<Relocation>> per_thread(
+        static_cast<std::size_t>(omp_get_max_threads()));
+
+#pragma omp parallel for schedule(static)
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!animals_[i]->is_ready()) {
             continue;
         }
-        // Single atomic relocate per moved animal: capture animal's coords
-        // before and after move() is called so that the weak pointer from
-        // grid cell to animal is only reallocated if animal moves.
-        const coords before = a->position();
-        a->move();
-        const coords after = a->position();
+        const coords before = animals_[i]->position();
+        animals_[i]->move();
+        const coords after = animals_[i]->position();
         if (before != after) {
-            grid_.relocate_animal(before, after, std::weak_ptr<Animal>(a));
+            per_thread[static_cast<std::size_t>(omp_get_thread_num())].push_back(
+                {before, after, animals_[i]});
+        }
+    }
+
+    // Serial merge: grid writes happen single-threaded so no critical
+    // section or per-cell lock is needed.
+    for (auto& bucket : per_thread) {
+        for (auto& m : bucket) {
+            grid_.relocate_animal(m.before, m.after, std::weak_ptr<Animal>(m.animal));
         }
     }
 }

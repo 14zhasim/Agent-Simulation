@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -29,11 +30,14 @@ class Animal {
 
     /**
      * @param grid          Grid reference; not owned. DI from Simulation.
-     * @param rng           Master RNG reference; not owned. DI from Simulation.
+     * @param rng           Per-thread RNG pool; not owned. DI from Simulation.
+     *                      Animals call `rng.get()` at each draw site, which
+     *                      returns the correct engine for the calling thread
+     *                      inside a parallel region, or engines[0] outside.
      * @param pending_births Reference to Simulation's pending-births buffer.
      *                      Newborns produced by interact_libidinous (§2.4)
      *                      are pushed here for end-of-tick merge into
-     *                      animals_. Matches existing Grid& / Rng& DI
+     *                      animals_. Matches existing Grid& / ThreadLocalRng& DI
      *                      pattern so Fox reuses unchanged.
      * @param genes     Inherited or seed values; fixed for life.
      * @param pos       Initial grid location.
@@ -42,16 +46,18 @@ class Animal {
      * @param libido    Initial libido level.
      * @param wait_time Initial wait time in ticks.
      */
-    Animal(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
+    Animal(Grid& grid, ThreadLocalRng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
            const Genes& genes, coords pos, float energy, float thirst, float libido, int wait_time);
 
     virtual ~Animal() = default;
 
-    // Copy/move construction are defaulted (grid_ and rng_ are non-owning
-    // references, other members are copyable). Assignment is
-    // deleted because `const genes_` cannot be reassigned
-    Animal(const Animal&) = default;
-    Animal(Animal&&) = default;
+    // Copy construction is user-defined rather than defaulted because
+    // std::atomic<State> has a deleted copy constructor; the copy must
+    // explicitly load the source's state and store it in the destination.
+    // Move is also user-defined for the same reason. Assignment is
+    // deleted because `const genes_` cannot be reassigned.
+    Animal(const Animal& other);
+    Animal(Animal&& other) noexcept;
     Animal& operator=(const Animal&) = delete;
     Animal& operator=(Animal&&) = delete;
 
@@ -98,12 +104,15 @@ class Animal {
     // --- Read-only accessors --------------------------------------------
 
     [[nodiscard]] coords position() const { return pos_; }
-    [[nodiscard]] State state() const { return state_; }
+    [[nodiscard]] State state() const { return state_.load(std::memory_order_relaxed); }
     [[nodiscard]] const Genes& genes() const { return genes_; }
     [[nodiscard]] float energy() const { return energy_; }
     [[nodiscard]] float thirst() const { return thirst_; }
     [[nodiscard]] float libido() const { return libido_; }
     [[nodiscard]] int wait_time() const { return wait_time_; }
+    /// Target tile set by the most recent seek, or nullopt if no match
+    /// or no seek has fired this tick. Exposed for tests.
+    [[nodiscard]] const std::optional<coords>& target() const { return target_; }
 
     /**
      * @brief Race guard for the interact-phase mating path (brief §2.4).
@@ -128,7 +137,7 @@ class Animal {
      * Rabbit's hierarchy); Dead is an observable state anyway and no
      * other invariant is mutated.
      */
-    void apply_death() { state_ = State::Dead; }
+    void apply_death() { state_ = State::Dead; }  // atomic store, seq_cst
 
     // --- Pure-virtual species constants ---------------------------------
 
@@ -156,7 +165,7 @@ class Animal {
      * @param father Paternal genes; contributes the other half.
      * @param rng    Master RNG; one draw per field, in field order.
      */
-    static Genes inherit_from(const Genes& mother, const Genes& father, Rng& rng);
+    static Genes inherit_from(const Genes& mother, const Genes& father, ThreadLocalRng& rng);
 
    protected:
     /**
@@ -179,7 +188,7 @@ class Animal {
     /// Shared across species (brief §2.4 + §3): closest libidinous
     /// same-species animal within sense radius, excluding self and
     /// already-mated ones. Species filter uses `species()` on self so
-    /// Rabbit and Fox share the body unchanged. 
+    /// Rabbit and Fox share the body unchanged.
     void seek_libidinous();
     /// Default empty body; only rabbits can be Scared, so only rabbits
     /// override (brief p.19).
@@ -235,7 +244,8 @@ class Animal {
 
     // DI references (not owned).
     Grid& grid_;
-    Rng& rng_;
+    ThreadLocalRng& rng_;  ///< Per-thread RNG pool; draws go through rng_.get().
+                           ///< Dependency-injected by Simulation.
     std::vector<std::shared_ptr<Animal>>& pending_births_;
 
     // Heritable.
@@ -247,7 +257,7 @@ class Animal {
     float thirst_;
     float libido_;
     int wait_time_;
-    State state_ = State::Idle;
+    std::atomic<State> state_{State::Idle};
 
     /// Race guard for the interact-phase mating path. Cleared at the top
     /// of every tick by `Simulation::passive_phase`; set by `apply_mating`

@@ -4,7 +4,7 @@
 #include <cmath>      // std::lround
 #include <random>     // std::normal_distribution
 
-Animal::Animal(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
+Animal::Animal(Grid& grid, ThreadLocalRng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
                const Genes& genes, coords pos, float energy, float thirst, float libido,
                int wait_time)
     : grid_(grid),
@@ -16,6 +16,36 @@ Animal::Animal(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pendi
       thirst_(thirst),
       libido_(libido),
       wait_time_(wait_time) {}
+
+// std::atomic<State> has a deleted copy constructor; load/store explicitly
+// so Rabbit and Fox can still be returned by value from test helpers.
+Animal::Animal(const Animal& other)
+    : grid_(other.grid_),
+      rng_(other.rng_),
+      pending_births_(other.pending_births_),
+      genes_(other.genes_),
+      pos_(other.pos_),
+      energy_(other.energy_),
+      thirst_(other.thirst_),
+      libido_(other.libido_),
+      wait_time_(other.wait_time_),
+      state_(other.state_.load(std::memory_order_relaxed)),
+      mated_this_tick_(other.mated_this_tick_),
+      target_(other.target_) {}
+
+Animal::Animal(Animal&& other) noexcept
+    : grid_(other.grid_),
+      rng_(other.rng_),
+      pending_births_(other.pending_births_),
+      genes_(other.genes_),
+      pos_(other.pos_),
+      energy_(other.energy_),
+      thirst_(other.thirst_),
+      libido_(other.libido_),
+      wait_time_(other.wait_time_),
+      state_(other.state_.load(std::memory_order_relaxed)),
+      mated_this_tick_(other.mated_this_tick_),
+      target_(std::move(other.target_)) {}
 
 void Animal::update() {
     thirst_ += kThirstPerTick;
@@ -33,7 +63,9 @@ void Animal::update() {
     }
 }
 
-bool Animal::is_ready() const { return wait_time_ == 0 && state_ != State::Dead; }
+bool Animal::is_ready() const {
+    return wait_time_ == 0 && state_.load(std::memory_order_relaxed) != State::Dead;
+}
 
 void Animal::transition_state() {
     // Implements figure 3 of the brief (§2.2.1) as a first-match-wins
@@ -83,7 +115,7 @@ void Animal::transition_state() {
 void Animal::seek() {
     target_.reset();
     transition_state();
-    switch (state_) {
+    switch (state_.load(std::memory_order_relaxed)) {
         case State::Idle: /* no seek_idle() per brief p.15 */
             break;
         case State::Thirsty:
@@ -106,7 +138,7 @@ void Animal::seek() {
 
 void Animal::move() {
     const coords before = pos_;
-    switch (state_) {
+    switch (state_.load(std::memory_order_relaxed)) {
         case State::Idle:
             move_idle();
             break;
@@ -140,7 +172,7 @@ void Animal::move() {
 }
 
 void Animal::interact() {
-    switch (state_) {
+    switch (state_.load(std::memory_order_relaxed)) {
         case State::Idle: /* no interact_idle per brief p.15 */
             break;
         case State::Thirsty:
@@ -163,7 +195,7 @@ void Animal::interact() {
     // integer)." Every non-Dead state acted this tick; Dead is skipped
     // because its interact is a no-op. lround avoids the downward bias
     // that static_cast<int> truncation would introduce over generations.
-    if (state_ != State::Dead) {
+    if (state_.load(std::memory_order_relaxed) != State::Dead) {
         wait_time_ = static_cast<int>(std::lround(genes_.action_delay));
     }
 }
@@ -200,7 +232,7 @@ void Animal::move_idle() {
     // equal to restlessness. Restlessness is set to [0, 1] when genes
     // are generated, so a bernoulli distribution is appropriate.
     std::bernoulli_distribution take_step(genes_.restlessness);
-    if (!take_step(rng_)) {
+    if (!take_step(rng_.get())) {
         return;
     }
     take_random_step();
@@ -216,7 +248,7 @@ void Animal::take_random_step() {
         return;
     }
     std::uniform_int_distribution<std::size_t> pick(0, legal.size() - 1);
-    pos_ = legal[pick(rng_)];
+    pos_ = legal[pick(rng_.get())];
 }
 
 void Animal::apply_mating() {
@@ -262,7 +294,7 @@ void Animal::interact_libidinous() {
     pending_births_.push_back(make_offspring(child_genes, pos_));
 }
 
-Genes Animal::inherit_from(const Genes& mother, const Genes& father, Rng& rng) {
+Genes Animal::inherit_from(const Genes& mother, const Genes& father, ThreadLocalRng& rng) {
     // One Gaussian draw with mu = (m + f) / 2, sigma = 0.2 * mu (brief
     // §2.4.1). Brief literal: sigma is not wrapped in std::abs because
     // all six Genes fields are clamped to >= 0 at birth, so mu stays
@@ -271,7 +303,7 @@ Genes Animal::inherit_from(const Genes& mother, const Genes& father, Rng& rng) {
         const float mu = 0.5F * (m + f);
         const float sigma = 0.2F * mu;
         std::normal_distribution<float> dist(mu, sigma);
-        return dist(rng);
+        return dist(rng.get());
     };
 
     Genes g{};

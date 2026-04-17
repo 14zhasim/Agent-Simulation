@@ -50,10 +50,11 @@ TEST_CASE("Statistics::aggregate on single rabbit returns that rabbit's gene val
           "[statistics][aggregate][edge]") {
     Grid grid(3, 3);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     std::vector<std::shared_ptr<Animal>> animals;
     animals.push_back(
-        std::make_shared<Rabbit>(grid, rng, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
+        std::make_shared<Rabbit>(grid, pool, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
 
     SpeciesStats s = Statistics::aggregate(animals, Species::Rabbit);
     REQUIRE(s.population == 1);
@@ -71,12 +72,13 @@ TEST_CASE("Statistics::aggregate computes mean and population std for two rabbit
     //   pop std = 5
     Grid grid(3, 3);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     std::vector<std::shared_ptr<Animal>> animals;
     animals.push_back(
-        std::make_shared<Rabbit>(grid, rng, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
+        std::make_shared<Rabbit>(grid, pool, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
     animals.push_back(
-        std::make_shared<Rabbit>(grid, rng, births, genes_b(), coords(2, 2), 0.5F, 0.5F, 0.0F, 0));
+        std::make_shared<Rabbit>(grid, pool, births, genes_b(), coords(2, 2), 0.5F, 0.5F, 0.0F, 0));
 
     SpeciesStats s = Statistics::aggregate(animals, Species::Rabbit);
     REQUIRE(s.population == 2);
@@ -92,12 +94,13 @@ TEST_CASE("Statistics::aggregate filters by species on mixed container",
           "[statistics][aggregate][correct]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     std::vector<std::shared_ptr<Animal>> animals;
     animals.push_back(
-        std::make_shared<Rabbit>(grid, rng, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
+        std::make_shared<Rabbit>(grid, pool, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
     animals.push_back(
-        std::make_shared<Fox>(grid, rng, births, genes_b(), coords(2, 2), 0.5F, 0.5F, 0.0F, 0));
+        std::make_shared<Fox>(grid, pool, births, genes_b(), coords(2, 2), 0.5F, 0.5F, 0.0F, 0));
 
     SpeciesStats r = Statistics::aggregate(animals, Species::Rabbit);
     SpeciesStats f = Statistics::aggregate(animals, Species::Fox);
@@ -113,10 +116,11 @@ TEST_CASE("Statistics::aggregate returns zeros when no animals match species",
           "[statistics][aggregate][edge]") {
     Grid grid(3, 3);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     std::vector<std::shared_ptr<Animal>> animals;
     animals.push_back(
-        std::make_shared<Rabbit>(grid, rng, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
+        std::make_shared<Rabbit>(grid, pool, births, genes_a(), coords(1, 1), 0.5F, 0.5F, 0.0F, 0));
 
     SpeciesStats s = Statistics::aggregate(animals, Species::Fox);
     REQUIRE(s.population == 0);
@@ -128,11 +132,12 @@ TEST_CASE("Statistics::aggregate gives std=0 when all animals share identical ge
           "[statistics][aggregate][edge]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     std::vector<std::shared_ptr<Animal>> animals;
     for (int i = 0; i < 4; ++i) {
-        animals.push_back(std::make_shared<Rabbit>(grid, rng, births, genes_a(), coords(i, 0), 0.5F,
-                                                   0.5F, 0.0F, 0));
+        animals.push_back(std::make_shared<Rabbit>(grid, pool, births, genes_a(), coords(i, 0),
+                                                   0.5F, 0.5F, 0.0F, 0));
     }
 
     SpeciesStats s = Statistics::aggregate(animals, Species::Rabbit);

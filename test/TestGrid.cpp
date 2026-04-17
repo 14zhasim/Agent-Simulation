@@ -959,10 +959,11 @@ TEST_CASE("register_animal makes the rabbit visible at its cell", "[grid][regist
     // Smallest happy path: one shared_ptr<Rabbit> registered at one
     // cell shows up exactly once in getTotalRabbitsAt.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     auto r =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
 
     REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
@@ -972,12 +973,13 @@ TEST_CASE("register_animal supports multiple rabbits on the same cell", "[grid][
     // Brief p.7 figure 2 shows multiple animals per cell. Two
     // separate shared_ptrs registered at the same cell must both count.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     auto r1 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
     auto r2 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r1));
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r2));
 
@@ -987,10 +989,11 @@ TEST_CASE("register_animal supports multiple rabbits on the same cell", "[grid][
 TEST_CASE("register_animal works at a grid corner", "[grid][register-animal]") {
     // Boundary cell (0, 0). Catches off-by-one indexing in coordToIndex.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(3, 3);
     auto r =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(0, 0), std::weak_ptr<Animal>(r));
 
     REQUIRE(grid.getTotalRabbitsAt(coords(0, 0)) == 1);
@@ -1004,10 +1007,11 @@ TEST_CASE("relocate_animal moves the rabbit between cells", "[grid][relocate-ani
     // One atomic call. Before: 1 at (2,2), 0 at (2,3).
     // After: 0 at (2,2), 1 at (2,3).
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     auto r =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
 
     grid.relocate_animal(coords(2, 2), coords(2, 3), std::weak_ptr<Animal>(r));
@@ -1021,10 +1025,11 @@ TEST_CASE("relocate_animal with old==new leaves the count unchanged", "[grid][re
     // before != after, but if old==new ever did slip through, the count
     // must stay at 1, not double or zero.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     auto r =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
 
     grid.relocate_animal(coords(2, 2), coords(2, 2), std::weak_ptr<Animal>(r));
@@ -1038,12 +1043,13 @@ TEST_CASE("relocate_animal moves only the named rabbit, leaving others",
     // (1, 1) drops 2 -> 1, (1, 2) goes 0 -> 1. Verifies the owner_before
     // identity check picks out exactly one entry.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     auto r1 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
     auto r2 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r1));
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r2));
 
@@ -1058,12 +1064,13 @@ TEST_CASE("relocate_animal silently handles an expired weak_ptr", "[grid][reloca
     // weak_ptr is expired. The call must not throw; the destination cell
     // ends up with an unusable entry that getTotalRabbitsAt filters out.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     std::weak_ptr<Animal> w;
     {
         auto r =
-            std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+            std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
         grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
         w = r;
     }  // r destroyed here; w is now expired
@@ -1085,10 +1092,11 @@ TEST_CASE("getTotalRabbitsAt returns 1 for a single registered rabbit",
           "[grid][total-rabbits-at]") {
     // Smallest non-empty case under the dedicated tag for grouping.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     auto r =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
 
     REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
@@ -1099,11 +1107,12 @@ TEST_CASE("getTotalRabbitsAt returns the correct count for multiple rabbits",
     // Three rabbits at the same cell. Confirms no double counting and
     // no truncation.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     std::vector<std::shared_ptr<Rabbit>> rabbits;
     for (int i = 0; i < 3; ++i) {
-        rabbits.push_back(std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F,
+        rabbits.push_back(std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F,
                                                    0.0F, 0.0F, 0));
         grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbits.back()));
     }
@@ -1116,11 +1125,12 @@ TEST_CASE("getTotalRabbitsAt filters out expired weak_ptrs", "[grid][total-rabbi
     // weak_ptr is still in Grid's occupants. lock() returns null; the
     // count must drop accordingly.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     {
         auto r =
-            std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+            std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
         grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
         REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 1);
     }  // r destroyed here
@@ -1139,13 +1149,14 @@ TEST_CASE("getNumRabbits and getNumFoxes on empty grid are zero", "[grid][num-an
 TEST_CASE("getNumRabbits sums over all cells", "[grid][num-animals]") {
     Grid grid(5, 5);
     Rng rng(1);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     auto r1 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(0, 0), 0.5F, 0.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(0, 0), 0.5F, 0.5F, 0.0F, 0);
     auto r2 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 3), 0.5F, 0.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 3), 0.5F, 0.5F, 0.0F, 0);
     auto r3 =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(4, 4), 0.5F, 0.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(4, 4), 0.5F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(0, 0), std::weak_ptr<Animal>(r1));
     grid.register_animal(coords(2, 3), std::weak_ptr<Animal>(r2));
     grid.register_animal(coords(4, 4), std::weak_ptr<Animal>(r3));
@@ -1157,10 +1168,11 @@ TEST_CASE("getNumRabbits sums over all cells", "[grid][num-animals]") {
 TEST_CASE("getNumRabbits drops when animals expire", "[grid][num-animals]") {
     Grid grid(3, 3);
     Rng rng(1);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     {
         auto r =
-            std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
+            std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
         grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r));
         REQUIRE(grid.getNumRabbits() == 1);
     }  // rabbit dies here
@@ -1178,9 +1190,10 @@ TEST_CASE("getTotalFoxesAt ignores rabbits on the cell", "[grid][total-foxes-at]
     // Species filter: rabbit on cell must not bump the fox counter.
     Grid grid(3, 3);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     auto r =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r));
 
     REQUIRE(grid.getTotalFoxesAt(coords(1, 1)) == 0);
@@ -1275,10 +1288,11 @@ TEST_CASE("find_libidinous_animal_at returns the libidinous rabbit on a cell",
           "[grid][find-libidinous-animal]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_for_grid(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_for_grid(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
-    auto mate = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_for_grid(),
+    auto mate = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_for_grid(),
                                          coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(mate));
@@ -1295,8 +1309,9 @@ TEST_CASE("find_libidinous_animal_at returns nullptr on an empty cell",
           "[grid][find-libidinous-animal]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_for_grid(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_for_grid(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
     caller->seek();
 
@@ -1311,10 +1326,11 @@ TEST_CASE("find_libidinous_animal_at skips non-libidinous rabbits",
     // energy). Helper filters the non-libidinous one; no eligible mate.
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_for_grid(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_for_grid(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
-    auto other = std::make_shared<Rabbit>(grid, rng, births, non_libidinous_genes_for_grid(),
+    auto other = std::make_shared<Rabbit>(grid, pool, births, non_libidinous_genes_for_grid(),
                                           coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(other));
@@ -1329,8 +1345,9 @@ TEST_CASE("find_libidinous_animal_at skips non-libidinous rabbits",
 TEST_CASE("find_libidinous_animal_at excludes self", "[grid][find-libidinous-animal]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_for_grid(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_for_grid(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(caller));
     caller->seek();
@@ -1345,9 +1362,10 @@ TEST_CASE("find_libidinous_animal_at excludes self", "[grid][find-libidinous-ani
 TEST_CASE("find_alive_animal_at returns the alive rabbit on a cell", "[grid][find-alive-animal]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     auto rabbit =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 0.5F, 0.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 0.5F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
 
     auto found = grid.find_alive_animal_at(coords(2, 2), Species::Rabbit);
@@ -1364,9 +1382,10 @@ TEST_CASE("find_alive_animal_at returns nullptr on an empty cell", "[grid][find-
 TEST_CASE("find_alive_animal_at filters by species", "[grid][find-alive-animal]") {
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     auto rabbit =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 0.5F, 0.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 0.5F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
 
     REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Fox) == nullptr);
@@ -1375,11 +1394,12 @@ TEST_CASE("find_alive_animal_at filters by species", "[grid][find-alive-animal]"
 
 TEST_CASE("find_alive_animal_at skips expired weak_ptrs", "[grid][find-alive-animal]") {
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     {
         auto r =
-            std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+            std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
         grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
         REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Rabbit) != nullptr);
     }  // r destroyed; weak_ptr expires
@@ -1393,9 +1413,10 @@ TEST_CASE("find_alive_animal_at filters Dead animals", "[grid][find-alive-animal
     // §3 apply_death mutator for this test.
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     auto rabbit =
-        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 0.5F, 1.5F, 0.0F, 0);
+        std::make_shared<Rabbit>(grid, pool, births, Genes{}, coords(2, 2), 0.5F, 1.5F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
 
     rabbit->update();  // thirst already >= 1.0 => marks Dead
@@ -1410,11 +1431,12 @@ TEST_CASE("find_libidinous_animal_at skips rabbits that already mated this tick"
     // nullptr because the only candidate is already flagged.
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_for_grid(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_for_grid(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
     auto mate = std::make_shared<LibidinousRabbitHarness>(
-        grid, rng, births, libidinous_genes_for_grid(), coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
+        grid, pool, births, libidinous_genes_for_grid(), coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(mate));
     caller->seek();

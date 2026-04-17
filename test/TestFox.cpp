@@ -48,8 +48,9 @@ Genes libidinous_genes() {
 TEST_CASE("Fox exposes the brief-specified species constants", "[fox][constants]") {
     Grid grid(3, 3);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    Fox f(grid, rng, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
+    Fox f(grid, pool, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
 
     REQUIRE(f.species() == Species::Fox);
     REQUIRE(f.sense_radius() == 15);
@@ -73,14 +74,15 @@ TEST_CASE("Fox::seek_hungry stores the nearest rabbit not on a bush tile",
     // chosen target.
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     grid.setLandTypeAt(coords(3, 5), LandType::Bush);
 
-    auto bush_rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(3, 5),
+    auto bush_rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(3, 5),
                                                 0.5F, 0.5F, 0.0F, 0);
-    auto open_rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(7, 5),
+    auto open_rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(7, 5),
                                                 0.5F, 0.5F, 0.0F, 0);
-    auto fox = std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(5, 5), 0.3F, 0.5F,
+    auto fox = std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(5, 5), 0.3F, 0.5F,
                                      0.0F, 0);
     grid.register_animal(coords(3, 5), std::weak_ptr<Animal>(bush_rabbit));
     grid.register_animal(coords(7, 5), std::weak_ptr<Animal>(open_rabbit));
@@ -101,9 +103,10 @@ TEST_CASE("Fox::seek_hungry leaves target empty when no rabbit is in radius",
           "[fox][seek-hungry]") {
     Grid grid(5, 5);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     auto fox =
-        std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(2, 2), 0.3F, 0.5F, 0.0F, 0);
+        std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(2, 2), 0.3F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(fox));
 
     fox->seek();
@@ -130,11 +133,12 @@ TEST_CASE("Fox::move_hungry stays still when already on the prey's tile",
     // move_hungry.
     Grid grid(5, 5);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(2, 2), 0.5F,
+    auto rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(2, 2), 0.5F,
                                            0.5F, 0.0F, 0);
     auto fox =
-        std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(2, 2), 0.3F, 0.5F, 0.0F, 0);
+        std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(2, 2), 0.3F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(fox));
 
@@ -154,11 +158,12 @@ TEST_CASE("Fox::seek_hungry skips rabbits on Bush tiles",
     // stays nullopt -> move takes a random step.
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     grid.setLandTypeAt(coords(6, 5), LandType::Bush);
-    auto bush_rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(6, 5),
+    auto bush_rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(6, 5),
                                                 0.5F, 0.5F, 0.0F, 0);
-    auto fox = std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(5, 5), 0.3F, 0.5F,
+    auto fox = std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(5, 5), 0.3F, 0.5F,
                                      0.0F, 0);
     grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(bush_rabbit));
     grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(fox));
@@ -180,11 +185,12 @@ TEST_CASE("Fox::interact_hungry kills same-cell rabbit and replenishes energy",
           "[fox][interact-hungry]") {
     Grid grid(3, 3);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(1, 1), 0.5F,
+    auto rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(1, 1), 0.5F,
                                            0.5F, 0.0F, 0);
     auto fox =
-        std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
+        std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(rabbit));
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(fox));
 
@@ -202,11 +208,12 @@ TEST_CASE("Fox::interact_hungry no-op when no rabbit on the fox's cell",
     // interact must not touch anything.
     Grid grid(5, 5);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(3, 1), 0.5F,
+    auto rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(3, 1), 0.5F,
                                            0.5F, 0.0F, 0);
     auto fox =
-        std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
+        std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(3, 1), std::weak_ptr<Animal>(rabbit));
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(fox));
 
@@ -228,13 +235,14 @@ TEST_CASE("Second fox does not double-eat an already-dead rabbit",
     // eat a rabbit that is already dead" rule on the consumer side.
     Grid grid(3, 3);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto rabbit = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(1, 1), 0.5F,
+    auto rabbit = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(1, 1), 0.5F,
                                            0.5F, 0.0F, 0);
     auto fox_a =
-        std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
+        std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
     auto fox_b =
-        std::make_shared<Fox>(grid, rng, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
+        std::make_shared<Fox>(grid, pool, births, hungry_genes(), coords(1, 1), 0.3F, 0.5F, 0.0F, 0);
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(rabbit));
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(fox_a));
     grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(fox_b));
@@ -261,10 +269,11 @@ TEST_CASE("Two libidinous foxes produce a fox newborn through the lifted base",
     // pairing.
     Grid grid(5, 5);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto a = std::make_shared<Fox>(grid, rng, births, libidinous_genes(), coords(2, 2), 1.0F, 0.0F,
+    auto a = std::make_shared<Fox>(grid, pool, births, libidinous_genes(), coords(2, 2), 1.0F, 0.0F,
                                    1.0F, 0);
-    auto b = std::make_shared<Fox>(grid, rng, births, libidinous_genes(), coords(2, 2), 1.0F, 0.0F,
+    auto b = std::make_shared<Fox>(grid, pool, births, libidinous_genes(), coords(2, 2), 1.0F, 0.0F,
                                    1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(a));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(b));
@@ -285,10 +294,11 @@ TEST_CASE("Fox and rabbit on same cell do not pair (species filter)",
           "[fox][libidinous][interact]") {
     Grid grid(5, 5);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto fox = std::make_shared<Fox>(grid, rng, births, libidinous_genes(), coords(2, 2), 1.0F,
+    auto fox = std::make_shared<Fox>(grid, pool, births, libidinous_genes(), coords(2, 2), 1.0F,
                                      0.0F, 1.0F, 0);
-    auto rabbit = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes(), coords(2, 2),
+    auto rabbit = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes(), coords(2, 2),
                                            1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(fox));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));

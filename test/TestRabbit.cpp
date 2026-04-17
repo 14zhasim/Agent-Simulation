@@ -26,9 +26,10 @@ TEST_CASE("Rabbit construction with valid arguments does not throw", "[rabbit][c
     // construction.
     Grid grid(4, 4);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     REQUIRE_NOTHROW(
-        Rabbit(grid, rng, births, make_seed_genes(), coords(0, 0), 1.0F, 0.0F, 0.0F, 0));
+        Rabbit(grid, pool, births, make_seed_genes(), coords(0, 0), 1.0F, 0.0F, 0.0F, 0));
 }
 
 TEST_CASE("Rabbit stores constructor arguments verbatim", "[rabbit][ctor]") {
@@ -37,9 +38,10 @@ TEST_CASE("Rabbit stores constructor arguments verbatim", "[rabbit][ctor]") {
     // Animal.hpp:23.
     Grid grid(4, 4);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Genes genes = make_seed_genes();
-    Rabbit r(grid, rng, births, genes, coords(1, 2), 0.8F, 0.1F, 0.0F, 3);
+    Rabbit r(grid, pool, births, genes, coords(1, 2), 0.8F, 0.1F, 0.0F, 3);
 
     REQUIRE(r.position() == coords(1, 2));
     REQUIRE(r.energy() == 0.8F);
@@ -59,8 +61,9 @@ TEST_CASE("Rabbit reports brief-specified species constants", "[rabbit][constant
     // Equality with literal-assigned constants is safe; no FP arithmetic.
     Grid grid(4, 4);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    Rabbit r(grid, rng, births, make_seed_genes(), coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, make_seed_genes(), coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
 
     REQUIRE(r.species() == Species::Rabbit);
     REQUIRE(r.sense_radius() == 3);
@@ -86,13 +89,14 @@ TEST_CASE("Two rabbits hold independent genes copies", "[rabbit][ctor]") {
     // does not happen by using two distinct seed values for restlessness.
     Grid grid(4, 4);
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Genes a = make_seed_genes();
     Genes b = make_seed_genes();
     b.restlessness = 0.9F;
 
-    Rabbit r1(grid, rng, births, a, coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
-    Rabbit r2(grid, rng, births, b, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
+    Rabbit r1(grid, pool, births, a, coords(0, 0), 1.0F, 0.0F, 0.0F, 0);
+    Rabbit r2(grid, pool, births, b, coords(1, 1), 1.0F, 0.0F, 0.0F, 0);
 
     REQUIRE(r1.genes().restlessness == 0.2F);
     REQUIRE(r2.genes().restlessness == 0.9F);
@@ -135,10 +139,11 @@ TEST_CASE("seek_hungry sets target so the next move steps towards closest grass"
     // grass at (3,5) two tiles north of the rabbit at (3,3), plotNextMove
     // steps the rabbit to (3,4) on an all-Ground grid (water-only blocked).
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(7, 7);
     grid.setLandTypeAt(coords(3, 5), LandType::Grass);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(3, 3),
+    Rabbit r(grid, pool, births, hungry_genes(), coords(3, 3),
              /*energy=*/0.2F, /*thirst=*/0.0F, 0.0F, /*wait_time=*/0);
 
     r.seek();
@@ -156,10 +161,11 @@ TEST_CASE("seek_hungry leaves target nullopt when no grass is in radius",
     // move_hungry then takes a random step (restlessness=1, all-Ground
     // neighbours), which manifests as a one-tile move.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(7, 7);
     grid.setLandTypeAt(coords(0, 0), LandType::Grass);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(3, 3), 0.2F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, hungry_genes(), coords(3, 3), 0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
     REQUIRE(r.state() == Animal::State::Hungry);
@@ -184,10 +190,11 @@ TEST_CASE("seek clears target so a stale grass target does not leak across state
     // visits varied y-coordinates rather than being pinned at the row of
     // the now-gone grass tile.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(7, 7);
     grid.setLandTypeAt(coords(3, 5), LandType::Grass);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(3, 3),
+    Rabbit r(grid, pool, births, hungry_genes(), coords(3, 3),
              /*energy=*/0.9F, 0.0F, 0.0F, 0);
 
     r.seek();  // energy 0.9 > threshold 0.5 -> Idle, not Hungry
@@ -213,10 +220,11 @@ TEST_CASE("move_hungry stays still when already on a grass tile", "[rabbit][hung
     // Brief §2.2.3 move step: "If the rabbit is on a tile with food then
     // it does not need to move." No move means no movement energy penalty either.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(2, 2), LandType::Grass);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, hungry_genes(), coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
     REQUIRE(r.state() == Animal::State::Hungry);
@@ -232,10 +240,11 @@ TEST_CASE("move_hungry steps one tile towards the chosen grass target", "[rabbit
     // with rabbit's blocked_tiles ({Water}) on an all-Ground grid moves
     // east, and the scaffold applies one movement penalty.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid = Grid(7, 7);
     grid.setLandTypeAt(coords(5, 3), LandType::Grass);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(3, 3), 0.2F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, hungry_genes(), coords(3, 3), 0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
     r.move();
@@ -247,9 +256,10 @@ TEST_CASE("move_hungry steps one tile towards the chosen grass target", "[rabbit
 TEST_CASE("move_hungry takes a random step when no grass target was found",
           "[rabbit][hungry][move]") {
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);  // no grass at all
-    Rabbit r(grid, rng, births, hungry_genes(), coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, hungry_genes(), coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
     const coords before = r.position();
@@ -269,6 +279,7 @@ TEST_CASE("move_hungry stays still when surrounded by blocked tiles", "[rabbit][
     // this is important in case rabbit happens to be placed in such an
     // environment when spawned.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(1, 2), LandType::Water);
@@ -276,7 +287,7 @@ TEST_CASE("move_hungry stays still when surrounded by blocked tiles", "[rabbit][
     grid.setLandTypeAt(coords(2, 1), LandType::Water);
     grid.setLandTypeAt(coords(2, 3), LandType::Water);
     grid.setLandTypeAt(coords(4, 4), LandType::Grass);  // visible target
-    Rabbit r(grid, rng, births, hungry_genes(), coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, hungry_genes(), coords(2, 2), 0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
     const float energy_before = r.energy();
@@ -290,11 +301,12 @@ TEST_CASE("interact_hungry on a grass tile sets energy to full and eats the tile
           "[rabbit][hungry][interact]") {
     // Brief §2.2.3 interact step: eat grass, refill energy, tile changed to ground
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(2, 2), LandType::Grass);
     REQUIRE(grid.count_available_grass() == 1);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(2, 2),
+    Rabbit r(grid, pool, births, hungry_genes(), coords(2, 2),
              /*energy=*/0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
@@ -311,10 +323,11 @@ TEST_CASE("interact_hungry off a grass tile is a no-op", "[rabbit][hungry][inter
     // grass tile (the only grass is far from its position). Calling
     // interact must leave energy and the grass count untouched.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(4, 4), LandType::Grass);
-    Rabbit r(grid, rng, births, hungry_genes(), coords(0, 0), 0.2F, 0.0F, 0.0F, 0);
+    Rabbit r(grid, pool, births, hungry_genes(), coords(0, 0), 0.2F, 0.0F, 0.0F, 0);
 
     r.seek();
     r.move();
@@ -332,12 +345,13 @@ TEST_CASE("two rabbits on one grass tile: only the first eater wins",
     // mark_grass_eaten which flips the tile to Ground; the second
     // interact_hungry's re-verify sees Ground and returns without eating.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(2, 2), LandType::Grass);
-    Rabbit first(grid, rng, births, hungry_genes(), coords(2, 2),
+    Rabbit first(grid, pool, births, hungry_genes(), coords(2, 2),
                  /*energy=*/0.2F, 0.0F, 0.0F, 0);
-    Rabbit second(grid, rng, births, hungry_genes(), coords(2, 2),
+    Rabbit second(grid, pool, births, hungry_genes(), coords(2, 2),
                   /*energy=*/0.3F, 0.0F, 0.0F, 0);
 
     first.seek();
@@ -363,10 +377,11 @@ TEST_CASE("seek_thirsty sets target so the next move steps towards closest water
     // (3, 5) is 2 tiles north of the rabbit at (3, 3); plotNextMove with
     // rabbit's blocked_tiles ({Water}) steps the rabbit north by one.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(7, 7);
     grid.setLandTypeAt(coords(3, 5), LandType::Water);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(3, 3),
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(3, 3),
              /*energy=*/0.8F, /*thirst=*/0.5F, 0.0F, /*wait_time=*/0);
 
     r.seek();
@@ -384,10 +399,11 @@ TEST_CASE("seek_thirsty leaves target nullopt when no water is in radius",
     // nullopt; move_thirsty's nullopt branch falls back to
     // take_random_step, which manifests as a one-tile cardinal move.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(7, 7);
     grid.setLandTypeAt(coords(6, 6), LandType::Water);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(3, 3), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(3, 3), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     REQUIRE(r.state() == Animal::State::Thirsty);
@@ -406,10 +422,11 @@ TEST_CASE("move_thirsty stays still when already cardinally adjacent to water",
     // Brief §2.2.4: "If it is already adjacent to a water tile then it
     // does not need to move." No move means no movement energy penalty.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(2, 3), LandType::Water);  // one tile north
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     REQUIRE(r.state() == Animal::State::Thirsty);
@@ -425,10 +442,11 @@ TEST_CASE("move_thirsty steps one tile towards the chosen water target",
     // Water at (3, 5) is 2 tiles north of the rabbit at (3, 3). The
     // rabbit must step north once and pay one movement penalty.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(7, 7);
     grid.setLandTypeAt(coords(3, 5), LandType::Water);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(3, 3), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(3, 3), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     r.move();
@@ -442,9 +460,10 @@ TEST_CASE("move_thirsty takes a random step when no water target was found",
     // No water at all on the grid; target is nullopt; random-step fallback
     // produces a one-tile cardinal move from (2, 2).
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     const coords before = r.position();
@@ -463,10 +482,11 @@ TEST_CASE("interact_thirsty sets thirst to zero when adjacent to water",
     // the water at (2, 3); move_thirsty's adjacency guard keeps the
     // rabbit put; interact_thirsty zeroes thirst.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(2, 3), LandType::Water);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     r.move();
@@ -478,12 +498,13 @@ TEST_CASE("interact_thirsty sets thirst to zero when adjacent to water",
 TEST_CASE("interact_thirsty is a no-op when not adjacent to water", "[rabbit][thirsty][interact]") {
     // Defensive case: Thirsty rabbit with no reachable water. move_thirsty
     // takes a random step; interact_thirsty is called but must leave
-    // thirst unchanged because the rabbit is not  adjacent to
+    // thirst unchanged because the rabbit is not adjacent to
     // any water tile.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     r.move();
@@ -498,10 +519,11 @@ TEST_CASE("interact_thirsty does not consume the water tile", "[rabbit][thirsty]
     // resource, and does not get used up when an animal drinks from it."
     // After the rabbit drinks, the water tile must remain Water on the Grid.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
     grid.setLandTypeAt(coords(2, 3), LandType::Water);
-    Rabbit r(grid, rng, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
+    Rabbit r(grid, pool, births, thirsty_genes(), coords(2, 2), 0.8F, 0.5F, 0.0F, 0);
 
     r.seek();
     r.move();
@@ -530,11 +552,12 @@ TEST_CASE("seek_libidinous finds a libidinous partner and move steps towards it"
     // Libidinous; its move_libidinous's plotNextMove should step one tile
     // toward the partner.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(7, 7);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                            coords(3, 3), 1.0F, 0.0F, 1.0F, 0);
-    auto partner = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto partner = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                             coords(3, 5), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(3, 5), std::weak_ptr<Animal>(partner));
@@ -551,9 +574,10 @@ TEST_CASE("seek_libidinous leaves target empty when no partner exists",
           "[rabbit][libidinous][seek]") {
     // Single libidinous rabbit: nullopt target; move takes one random step.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(7, 7);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                            coords(3, 3), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(caller));
 
@@ -573,11 +597,12 @@ TEST_CASE("seek_libidinous ignores a non-libidinous same-cell rabbit",
     // One libidinous caller, one Hungry rabbit at the same cell. Helper
     // filters the non-libidinous one; no partner found -> random step.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(5, 5);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
-    auto other = std::make_shared<Rabbit>(grid, rng, births, hungry_genes(), coords(2, 2), 0.2F,
+    auto other = std::make_shared<Rabbit>(grid, pool, births, hungry_genes(), coords(2, 2), 0.2F,
                                           0.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(other));
@@ -600,11 +625,12 @@ TEST_CASE("move_libidinous steps one tile towards partner, paying one penalty",
     // Partner 2 tiles east; plotNextMove steps east; Animal::move applies
     // one movement_energy_penalty debit.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(7, 7);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                            coords(3, 3), 1.0F, 0.0F, 1.0F, 0);
-    auto partner = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto partner = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                             coords(5, 3), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(5, 3), std::weak_ptr<Animal>(partner));
@@ -624,11 +650,12 @@ TEST_CASE("move_libidinous stays still when already on partner's cell",
     // Brief §2.4: "If the rabbit already occupies the target tile it can
     // remain still." No movement, no penalty.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(5, 5);
     std::vector<std::shared_ptr<Animal>> births;
-    auto caller = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto caller = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                            coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
-    auto partner = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+    auto partner = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                             coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(caller));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(partner));
@@ -649,11 +676,12 @@ TEST_CASE("interact_libidinous spawns one newborn and drains both parents",
     // mated_this_tick true. Newborn energy = 0.6, transient state
     // deterministic (thirst=0, libido=0, wait_time=lround(action_delay)).
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(5, 5);
     std::vector<std::shared_ptr<Animal>> births;
-    auto a = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(), coords(2, 2),
+    auto a = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(), coords(2, 2),
                                       1.0F, 0.0F, 1.0F, 0);
-    auto b = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(), coords(2, 2),
+    auto b = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(), coords(2, 2),
                                       1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(a));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(b));
@@ -683,11 +711,12 @@ TEST_CASE("interact_libidinous is a no-op when already mated this tick",
     // b's interact runs second; mated_this_tick set by a's interact blocks
     // b from attempting to mate again. births stays size 1.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(5, 5);
     std::vector<std::shared_ptr<Animal>> births;
-    auto a = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(), coords(2, 2),
+    auto a = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(), coords(2, 2),
                                       1.0F, 0.0F, 1.0F, 0);
-    auto b = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(), coords(2, 2),
+    auto b = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(), coords(2, 2),
                                       1.0F, 0.0F, 1.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(a));
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(b));
@@ -705,11 +734,12 @@ TEST_CASE("four libidinous rabbits on one cell produce two newborns",
     // Multi-candidate case from the design doc. The first two mate; the
     // third's lookup skips both mated partners and pairs with the fourth.
     Rng rng(42);
+    ThreadLocalRng pool(rng, 1);
     Grid grid(5, 5);
     std::vector<std::shared_ptr<Animal>> births;
     std::vector<std::shared_ptr<Rabbit>> rabbits;
     for (int i = 0; i < 4; ++i) {
-        auto r = std::make_shared<Rabbit>(grid, rng, births, libidinous_genes_rabbit(),
+        auto r = std::make_shared<Rabbit>(grid, pool, births, libidinous_genes_rabbit(),
                                           coords(2, 2), 1.0F, 0.0F, 1.0F, 0);
         rabbits.push_back(r);
         grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
@@ -751,11 +781,12 @@ TEST_CASE("Rabbit::transition_state routes to Scared when fox is in radius",
           "[rabbit][scared][transition-state]") {
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.5F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(5, 5), 0.5F,
                                       0.5F, 0.0F, 0);
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(6, 5), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
 
@@ -767,8 +798,9 @@ TEST_CASE("Rabbit::transition_state falls through to base chain with no predator
           "[rabbit][scared][transition-state]") {
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.5F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(5, 5), 0.5F,
                                       0.5F, 0.0F, 0);
     grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
 
@@ -782,14 +814,15 @@ TEST_CASE("Critical thirst overrides Scared (brief p.19)",
           "[rabbit][scared][transition-state]") {
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     // thirst 0.95 is above kCriticalThirst (0.9); predator in radius.
     // The rabbit risks the predator to seek water, so state is
     // Thirsty not Scared.
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.8F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(5, 5), 0.8F,
                                       0.95F, 0.0F, 0);
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(6, 5), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
 
@@ -801,13 +834,14 @@ TEST_CASE("Critical energy overrides Scared (brief p.19)",
           "[rabbit][scared][transition-state]") {
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     // energy 0.05 is below kCriticalEnergy (0.1), thirst not critical;
     // predator in radius. Rabbit risks predator to seek food.
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.05F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(5, 5), 0.05F,
                                       0.5F, 0.0F, 0);
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(6, 5), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
 
@@ -820,11 +854,12 @@ TEST_CASE("Both critical thresholds with predator: thirst wins",
     // Matches the base chain - check thirst before hunger
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.05F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(5, 5), 0.05F,
                                       0.95F, 0.0F, 0);
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(6, 5), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
 
@@ -836,8 +871,9 @@ TEST_CASE("Dead thirst/energy short-circuits transition_state",
           "[rabbit][scared][transition-state]") {
     Grid grid(5, 5);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(2, 2), 0.5F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(2, 2), 0.5F,
                                       1.0F, 0.0F, 0);
     grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
 
@@ -849,12 +885,13 @@ TEST_CASE("seek_scared stores the nearest Bush tile as target",
           "[rabbit][scared][seek-scared]") {
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     grid.setLandTypeAt(coords(5, 3), LandType::Bush);
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(3, 3), 0.5F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(3, 3), 0.5F,
                                       0.5F, 0.0F, 0);
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(4, 3), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(4, 3), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(4, 3), std::weak_ptr<Animal>(f));
 
@@ -873,14 +910,15 @@ TEST_CASE("move_scared stays still when already on a Bush tile",
           "[rabbit][scared][move-scared]") {
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
     grid.setLandTypeAt(coords(3, 3), LandType::Bush);
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(3, 3), 0.5F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(3, 3), 0.5F,
                                       0.5F, 0.0F, 0);
     // Fox on Ground so the rabbit's Scared state still fires (the
     // bush-filter only applies to fox-seeking-rabbit, not the reverse).
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(4, 3), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(4, 3), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(4, 3), std::weak_ptr<Animal>(f));
 
@@ -898,11 +936,12 @@ TEST_CASE("move_scared flees from cached predator when no bush in radius",
     // reused in move_scared to avoid a second radius walk.
     Grid grid(10, 10);
     Rng rng(0);
+    ThreadLocalRng pool(rng, 1);
     std::vector<std::shared_ptr<Animal>> births;
-    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(3, 3), 0.5F,
+    auto r = std::make_shared<Rabbit>(grid, pool, births, scared_test_genes(), coords(3, 3), 0.5F,
                                       0.5F, 0.0F, 0);
-    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(5, 3), 0.5F, 0.5F,
-                                   0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, pool, births, scared_test_genes(), coords(5, 3), 0.5F,
+                                   0.5F, 0.0F, 0);
     grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(r));
     grid.register_animal(coords(5, 3), std::weak_ptr<Animal>(f));
 

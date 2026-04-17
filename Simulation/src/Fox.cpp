@@ -3,7 +3,7 @@
 #include <cmath>   // std::lround
 #include <memory>  // std::make_shared
 
-Fox::Fox(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
+Fox::Fox(Grid& grid, ThreadLocalRng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
          const Genes& genes, coords pos, float energy, float thirst, float libido, int wait_time)
     : Animal(grid, rng, pending_births, genes, pos, energy, thirst, libido, wait_time) {}
 
