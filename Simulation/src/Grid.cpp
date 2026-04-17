@@ -210,16 +210,27 @@ void Grid::step() {
     // Bypasses setLandTypeAt intentionally; setLandTypeAt would reset the
     // regrowth timer we're decrementing. This is the one justified exception
     // to the setLandTypeAt choke-point rule. Counter managed manually here.
-    for (auto& cell : cells) {
+    //
+    // Parallel-for with reduction on a local counter so each thread accumulates
+    // its own regrown count and a single post-loop update folds the partial
+    // sums into available_grass_. Schedule is static because per-cell work is
+    // balanced. Index-based loop replaces the range-for so OpenMP has a
+    // canonical loop form.
+    const std::size_t n = cells.size();
+    int regrown = 0;
+#pragma omp parallel for schedule(static) reduction(+ : regrown)
+    for (std::size_t i = 0; i < n; ++i) {
+        Cell& cell = cells[i];
         if (cell.regrowth_timer > 0) {
             cell.regrowth_timer--;
             if (cell.regrowth_timer == 0) {
                 cell.type = LandType::Grass;
                 cell.regrowth_timer = -1;
-                available_grass_++;
+                ++regrown;
             }
         }
     }
+    available_grass_ += regrown;
 }
 
 coords Grid::plotNextMove(coords start, coords end, const std::vector<LandType>& forbiddenTypes,
