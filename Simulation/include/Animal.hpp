@@ -106,6 +106,27 @@ class Animal {
     [[nodiscard]] virtual float movement_energy_penalty() const = 0;
     [[nodiscard]] virtual const std::vector<LandType>& blocked_tiles() const = 0;
 
+    /**
+     * @brief Gaussian-around-parent-mean gene factory (brief §2.4.1).
+     *
+     * For each field of `Genes`, draws from N(mu, sigma) where mu is
+     * (mother + father) / 2 and sigma is 0.2 * mu. Clamps per brief p.17
+     * ("ensure animals are not born with properties that are not logical"):
+     * action_delay >= 0.5F guarantees lround(action_delay) >= 1 tick between
+     * actions; libido_change_per_tick >= 0.0001F keeps libido able to grow;
+     * the three thresholds + restlessness stay in [0, 1] so they compare
+     * sensibly against the [0, 1] transient levels.
+     *
+     * Static because newborns are constructed before any Animal exists; both
+     * species share the same formula. Draws occur in Genes field-declaration
+     * order so the output is deterministic under a fixed RNG seed.
+     *
+     * @param mother Maternal genes; contributes half of each field's mean.
+     * @param father Paternal genes; contributes the other half.
+     * @param rng    Master RNG; one draw per field, in field order.
+     */
+    static Genes inherit_from(const Genes& mother, const Genes& father, Rng& rng);
+
    protected:
     /**
      * @brief Decide the animal's state for the current tick, following

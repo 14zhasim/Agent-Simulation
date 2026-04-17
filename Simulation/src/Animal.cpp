@@ -1,5 +1,8 @@
 #include "Animal.hpp"
 
+#include <algorithm>  // std::max, std::clamp
+#include <random>     // std::normal_distribution
+
 Animal::Animal(Grid& grid, Rng& rng, const Genes& genes, coords pos, float energy, float thirst,
                float libido, int wait_time)
     : grid_(grid),
@@ -199,4 +202,30 @@ void Animal::take_random_step() {
     }
     std::uniform_int_distribution<std::size_t> pick(0, legal.size() - 1);
     pos_ = legal[pick(rng_)];
+}
+
+Genes Animal::inherit_from(const Genes& mother, const Genes& father, Rng& rng) {
+    // One Gaussian draw with mu = (m + f) / 2, sigma = 0.2 * mu (brief
+    // §2.4.1). Brief literal: sigma is not wrapped in std::abs because
+    // all six Genes fields are clamped to >= 0 at birth, so mu stays
+    // non-negative. 
+    auto gauss = [&rng](float m, float f) {
+        const float mu = 0.5F * (m + f);
+        const float sigma = 0.2F * mu;
+        std::normal_distribution<float> dist(mu, sigma);
+        return dist(rng);
+    };
+
+    Genes g{};
+    g.action_delay = std::max(0.5F, gauss(mother.action_delay, father.action_delay));
+    g.energy_threshold =
+        std::clamp(gauss(mother.energy_threshold, father.energy_threshold), 0.0F, 1.0F);
+    g.thirst_threshold =
+        std::clamp(gauss(mother.thirst_threshold, father.thirst_threshold), 0.0F, 1.0F);
+    g.libido_threshold =
+        std::clamp(gauss(mother.libido_threshold, father.libido_threshold), 0.0F, 1.0F);
+    g.libido_change_per_tick =
+        std::max(0.0001F, gauss(mother.libido_change_per_tick, father.libido_change_per_tick));
+    g.restlessness = std::clamp(gauss(mother.restlessness, father.restlessness), 0.0F, 1.0F);
+    return g;
 }
