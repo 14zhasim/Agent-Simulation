@@ -1,3 +1,5 @@
+#include <omp.h>
+
 #include <algorithm>
 #include <exception>
 #include <filesystem>
@@ -120,7 +122,10 @@ int main(int argc, char** argv) {
             sim.add_fox(fox_positions[i], g);
         }
 
+        const double t_start = omp_get_wtime();
         sim.run(cfg.timesteps);
+        const double t_end = omp_get_wtime();
+        std::cout << "Simulation run time: " << (t_end - t_start) << " s" << std::endl;
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\n";
         return 1;

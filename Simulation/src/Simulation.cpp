@@ -120,6 +120,18 @@ void Simulation::run(int timesteps) {
         tick();
     }
     emit(timesteps);
+
+    // Per-phase wall-time breakdown for the brief §5.1 speedup report.
+    // interact_phase and end_of_tick stay serial by design, so their
+    // totals bound the total attainable speedup.
+    std::cout << "Phase totals (s):\n"
+              << "  Grid::step       " << t_grid_step_ << "\n"
+              << "  passive_phase    " << t_passive_ << "\n"
+              << "  seek_phase       " << t_seek_ << "\n"
+              << "  move_phase       " << t_move_ << "\n"
+              << "  interact_phase   " << t_interact_ << "\n"
+              << "  end_of_tick      " << t_end_of_tick_ << "\n"
+              << "  threads          " << omp_get_max_threads() << std::endl;
 }
 
 void Simulation::emit(int tick) {
@@ -143,13 +155,34 @@ void Simulation::emit(int tick) {
 
 void Simulation::tick() {
     // Stage 0 (world): advance grass regrowth timers first so animals in
-    // the hungry interact stage observe any grass regrown this tick
+    // the hungry interact stage observe any grass regrown this tick.
+    //
+    // Each phase is bracketed by omp_get_wtime so the per-phase totals
+    // accumulate for the brief §5.1 speedup report. omp_get_wtime is
+    // syscall-free and negligible next to phase cost.
+    double t0 = omp_get_wtime();
     grid_.step();
+    t_grid_step_ += omp_get_wtime() - t0;
+
+    t0 = omp_get_wtime();
     passive_phase();
+    t_passive_ += omp_get_wtime() - t0;
+
+    t0 = omp_get_wtime();
     seek_phase();
+    t_seek_ += omp_get_wtime() - t0;
+
+    t0 = omp_get_wtime();
     move_phase();
+    t_move_ += omp_get_wtime() - t0;
+
+    t0 = omp_get_wtime();
     interact_phase();
+    t_interact_ += omp_get_wtime() - t0;
+
+    t0 = omp_get_wtime();
     end_of_tick();
+    t_end_of_tick_ += omp_get_wtime() - t0;
 }
 
 void Simulation::passive_phase() {
@@ -192,16 +225,13 @@ void Simulation::seek_phase() {
 }
 
 void Simulation::move_phase() {
-    // The hazard: Grid::relocate_animal writes two cells' occupants vectors
-    // per moved animal, so a naive parallel loop would race on std::vector
-    // mutation. Fix: each thread collects relocations into its own scratch
+    // Grid::relocate_animal writes two cells' occupants vectors per moved
+    // animal, so a naive parallel loop would race on std::vector mutation.
+    // Each thread instead buffers its relocations in a per-thread scratch
     // bucket during the parallel for, and a single serial pass after the
-    // implicit barrier flushes every bucket to grid_.relocate_animal. The
-    // move() body itself is per-animal (writes own pos_, energy_, state_)
-    // and draws RNG through thread_rngs_, which is thread-safe (Task 1).
-    //
-    // Static schedule preserves animal-to-thread mapping so per-thread RNG
-    // streams are deterministic at fixed seed and fixed thread count.
+    // barrier applies every bucket to grid_.relocate_animal. Static
+    // schedule preserves animal-to-thread mapping so per-thread RNG
+    // streams stay deterministic at fixed seed and thread count.
     struct Relocation {
         coords before;
         coords after;

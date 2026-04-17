@@ -167,4 +167,14 @@ class Simulation {
     CsvWriter* writer_ = nullptr;
     /// Ms to sleep at the end of each emit; 0 skips the sleep branch.
     int visualisation_delay_ms_ = 0;
+
+    /// Per-phase wall-time totals accumulated across the whole run.
+    /// Printed once at end-of-run by run() so the user can see the
+    /// parallel speedup breakdown per phase (brief §5.1).
+    double t_grid_step_ = 0.0;
+    double t_passive_ = 0.0;
+    double t_seek_ = 0.0;
+    double t_move_ = 0.0;
+    double t_interact_ = 0.0;
+    double t_end_of_tick_ = 0.0;
 };
