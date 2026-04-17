@@ -4,8 +4,10 @@
 #include <random>
 #include <vector>
 
+#include "Fox.hpp"
 #include "Genes.hpp"
 #include "Grid.hpp"
+#include "Rabbit.hpp"
 #include "SimConfig.hpp"
 #include "Simulation.hpp"
 #include "utils.hpp"
@@ -73,26 +75,35 @@ int main(int argc, char** argv) {
         grid.placeNTiles(cfg.num_grass, LandType::Grass, rng);
         grid.placeNTiles(cfg.num_bush, LandType::Bush, rng);
 
-        // Pre-compute rabbit spawn positions on the local grid while it
-        // is still mutable; the grid moves into Simulation next. Using
-        // getRandomGroundTile for now; a general valid-tile helper will
-        // replace it once foxes arrive (brief §3.1) with different
-        // blocked tiles.
-        std::vector<coords> positions;
-        positions.reserve(cfg.num_rabbits);
+        // Pre-compute spawn positions on the local grid while it is
+        // still mutable; the grid moves into Simulation next. Each
+        // species draws from its own blocked list (brief §3.1,
+        // §3.2), so rabbits can now spawn on grass and bush while
+        // foxes are restricted to ground and grass.
+        std::vector<coords> rabbit_positions;
+        rabbit_positions.reserve(cfg.num_rabbits);
         for (std::size_t i = 0; i < cfg.num_rabbits; ++i) {
-            positions.push_back(grid.getRandomGroundTile(rng));
+            rabbit_positions.push_back(grid.getRandomValidTile(Rabbit::kBlockedTiles, rng));
+        }
+        std::vector<coords> fox_positions;
+        fox_positions.reserve(cfg.num_foxes);
+        for (std::size_t i = 0; i < cfg.num_foxes; ++i) {
+            fox_positions.push_back(grid.getRandomValidTile(Fox::kBlockedTiles, rng));
         }
 
         Simulation sim(std::move(grid), rng, cfg.output_interval);
 
         // Draw genes into a named variable before the call so the
         // evaluation order of the two RNG-consuming draws (genes here,
-        // transient levels inside add_rabbit) is deterministic under a
-        // fixed seed. 
+        // transient levels inside add_rabbit / add_fox) is
+        // deterministic under a fixed seed.
         for (std::size_t i = 0; i < cfg.num_rabbits; ++i) {
             const Genes g = random_seed_genes(rng);
-            sim.add_rabbit(positions[i], g);
+            sim.add_rabbit(rabbit_positions[i], g);
+        }
+        for (std::size_t i = 0; i < cfg.num_foxes; ++i) {
+            const Genes g = random_seed_genes(rng);
+            sim.add_fox(fox_positions[i], g);
         }
 
         sim.run(cfg.timesteps);

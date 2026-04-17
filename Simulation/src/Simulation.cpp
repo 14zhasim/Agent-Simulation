@@ -3,14 +3,33 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
 #include <utility>
 
+#include "Fox.hpp"
 #include "Rabbit.hpp"
+
+namespace {
+
+/// Throw when `pos` lies on a tile the species cannot walk on; factored
+/// so both spawn paths share one error shape. 
+void reject_if_blocked(const Grid& grid, coords pos, const std::vector<LandType>& blocked,
+                       const char* who) {
+    const LandType t = grid.getLandTypeAt(pos);
+    if (std::find(blocked.begin(), blocked.end(), t) != blocked.end()) {
+        throw std::invalid_argument(std::string(who) +
+                                    ": position lies on a tile blocked for this species");
+    }
+}
+
+}  // namespace
 
 Simulation::Simulation(Grid grid, Rng& rng, int print_interval)
     : grid_(std::move(grid)), rng_(rng), print_interval_(print_interval) {}
 
 void Simulation::add_rabbit(coords pos, Genes genes) {
+    reject_if_blocked(grid_, pos, Rabbit::kBlockedTiles, "add_rabbit");
+
     // Transient state draws follow brief p.20: random initial thirst,
     // energy, libido, and wait time. The master RNG is shared across all
     // animals so the run stays reproducible under a fixed seed.
@@ -19,11 +38,10 @@ void Simulation::add_rabbit(coords pos, Genes genes) {
     const float thirst = levels(rng_);
     const float libido = levels(rng_);
 
-    // wait_time stays bounded by the animal's own action_delay for life
-    // (brief p.12 sets it to action_delay after every action), so the
-    // spawn draw uses the same range. lround over bare static_cast<int>
-    // avoids the systematic downward bias that truncation would introduce
-    // over generations of inheritance (brief page 17).
+    // lround over bare static_cast<int> avoids the systematic downward
+    // bias truncation would introduce over generations of inheritance
+    // (brief p.17). wait_time bounded by action_delay for life
+    // (brief p.12).
     const int action_delay_int = static_cast<int>(std::lround(genes.action_delay));
     std::uniform_int_distribution<int> wait_dist(0, action_delay_int);
     const int wait_time = wait_dist(rng_);
@@ -32,6 +50,24 @@ void Simulation::add_rabbit(coords pos, Genes genes) {
                                            libido, wait_time);
     animals_.push_back(rabbit);
     grid_.register_animal(pos, std::weak_ptr<Animal>(rabbit));
+}
+
+void Simulation::add_fox(coords pos, Genes genes) {
+    reject_if_blocked(grid_, pos, Fox::kBlockedTiles, "add_fox");
+
+    std::uniform_real_distribution<float> levels(0.0F, 1.0F);
+    const float energy = levels(rng_);
+    const float thirst = levels(rng_);
+    const float libido = levels(rng_);
+
+    const int action_delay_int = static_cast<int>(std::lround(genes.action_delay));
+    std::uniform_int_distribution<int> wait_dist(0, action_delay_int);
+    const int wait_time = wait_dist(rng_);
+
+    auto fox = std::make_shared<Fox>(grid_, rng_, pending_births_, genes, pos, energy, thirst,
+                                     libido, wait_time);
+    animals_.push_back(fox);
+    grid_.register_animal(pos, std::weak_ptr<Animal>(fox));
 }
 
 std::size_t Simulation::population(Species s) const {
@@ -46,6 +82,7 @@ void Simulation::run(int timesteps) {
         if (i % print_interval_ == 0) {
             grid_.printGrid();
             std::cout << "Rabbits: " << population(Species::Rabbit)
+                      << "  Foxes: " << population(Species::Fox)
                       << "  Grass: " << grid_.count_available_grass() << std::endl;
         }
     }

@@ -59,8 +59,21 @@ class Simulation {
      * ~ U[0, 1] and wait_time ~ uniform int [0, lround(genes.action_delay)]
      * (brief p.20). The new rabbit joins `animals_` and is registered with
      * the per-cell view on Grid so radius queries can find it.
+     * @throws std::invalid_argument if `pos` lies on a tile forbidden
+     *         by Rabbit::kBlockedTiles (Water, brief p.15).
      */
     void add_rabbit(coords pos, Genes genes);
+
+    /**
+     * @brief Spawn a fox at `pos` with the given seed Genes (brief §3.1).
+     * Mirrors add_rabbit: draws initial energy, thirst, libido ~ U[0, 1]
+     * and wait_time ~ uniform int [0, lround(genes.action_delay)] off
+     * the master RNG, registers with the per-cell view, and pushes into
+     * animals_.
+     * @throws std::invalid_argument if `pos` lies on a tile forbidden
+     *         by Fox::kBlockedTiles (Water or Bush, brief p.18).
+     */
+    void add_fox(coords pos, Genes genes);
 
     /**
      * @brief Count living animals of a given species. Dead animals do not
