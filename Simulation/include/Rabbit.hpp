@@ -4,7 +4,7 @@
 
 /**
  * @brief Herbivore; eats grass; blocks Water only.
- * Adds the Scared state and critical thresholds in section 2.4.
+ * Adds the Scared state and critical thresholds in section 3.3.
  * brief p.11, p.13 (behaviours), p.18, p.19 (scared).
  */
 class Rabbit : public Animal {
@@ -19,17 +19,15 @@ class Rabbit : public Animal {
     [[nodiscard]] const std::vector<LandType>& blocked_tiles() const override;
 
     /// Critical thresholds (brief footnote 2, p.12; used by Scared routing
-    /// in section 2.4). Stored now so no ripple change when 2.4 lands.
+    /// in section 3.3). Stored now so no ripple change when 3.3 lands.
     static constexpr float kCriticalEnergy = 0.1F;
     static constexpr float kCriticalThirst = 0.9F;
 
    protected:
-    // --- Hungry overrides (brief §2.2.3). TODO: implement next commit. ---
     void seek_hungry() override;
     void move_hungry() override;
     void interact_hungry() override;
 
-    // --- Libidinous overrides (brief §2.4). TODO: implement next commit. ---
     void seek_libidinous() override;
     void move_libidinous() override;
     void interact_libidinous() override;
