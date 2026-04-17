@@ -19,8 +19,8 @@ Population counts and per-trait statistics (mean and standard deviation) are wri
 | g++ | C++17-capable | Compilation |
 | CMake | 3.21 | Build system |
 | Catch2 | v3 | Unit tests (fetched automatically by CMake) |
-| OpenMP | — | Parallelisation (optional; simulation runs without it) |
-| MPI | — | Distributed runs (optional) |
+| OpenMP | — | Shared-memory parallelism (required for build; see Parallelism below) |
+| MPI | — | Distributed runs (optional; not yet wired into the build) |
 
 On Ubuntu 22.04 all required tools are available via `apt`:
 
@@ -136,6 +136,52 @@ This moves all 15 PNGs into `outputs/section_4/` alongside the CSV.
 ### Interpreting the plots
 
 Each trait plot shows the population mean as a line with ±1 standard deviation as error bars. Disappearing error bars indicate the population genetic diversity has collapsed — either through a population bottleneck (few survivors all share similar genes) or extinction (a single remaining animal has std = 0 by definition). This is expected behaviour under strong predation pressure, not a plotting error.
+
+## Parallelism
+
+The simulation uses OpenMP to parallelise the per-tick hot loops. The build links `OpenMP::OpenMP_CXX` to every target, so pragmas are active by default with no extra flags needed.
+
+### Which loops are parallelised
+
+| Loop | Clause | Why |
+|---|---|---|
+| `Grid::step` | `parallel for schedule(static) reduction(+:regrown)` | Per-cell regrowth is independent; the grass counter is a classic reduction target. |
+| `Simulation::passive_phase` | `parallel for schedule(static)` | Each animal's passive update touches only its own transient state; balanced work. |
+| `Simulation::seek_phase` | `parallel for schedule(dynamic)` | Per-animal cost is imbalanced (fox radius 15 scans ~710 tiles; rabbit radius 3 scans ~29), so dynamic scheduling balances load. |
+| `Simulation::move_phase` | `parallel for schedule(static)` with per-thread relocation buffers merged serially after the barrier | Grid's per-cell occupants lists must be mutated single-threaded to avoid `std::vector` races. |
+
+`interact_phase` and `end_of_tick` remain serial. They involve grass-eating, fox kills, and mating flag checks that need careful serialisation, and are a small fraction of total tick cost.
+
+### Controlling thread count
+
+OpenMP reads the standard environment variable:
+
+```bash
+OMP_NUM_THREADS=1 ./build/bin/EcoSim -r 30 -f 5 -t 1000 -o one.csv
+OMP_NUM_THREADS=8 ./build/bin/EcoSim -r 30 -f 5 -t 1000 -o eight.csv
+```
+
+Run `nproc` to see how many cores the machine offers.
+
+### Measuring speedup
+
+Every run prints a per-phase wall-time breakdown and a whole-run time at the end:
+
+```
+Phase totals (s):
+  Grid::step       0.41
+  passive_phase    0.82
+  seek_phase       7.15
+  move_phase       2.04
+  interact_phase   1.68
+  end_of_tick      0.24
+  threads          8
+Simulation run time: 4.10 s
+```
+
+Running the same workload at two thread counts and comparing the `Simulation run time` line gives an end-to-end speedup figure. The per-phase breakdown shows where the gains come from.
+
+Runs are reproducible at a fixed seed *and* a fixed thread count.
 
 ## Running the tests
 
