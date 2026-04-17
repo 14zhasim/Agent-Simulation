@@ -2,6 +2,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cstdlib>
 
+#include "Fox.hpp"
 #include "Grid.hpp"
 #include "Rabbit.hpp"
 
@@ -722,4 +723,192 @@ TEST_CASE("four libidinous rabbits on one cell produce two newborns",
     }
 
     REQUIRE(births.size() == 2);
+}
+
+// ============================================================
+// Rabbit Scared state (brief §3.3)
+// ============================================================
+
+namespace {
+
+/// Genes that keep gene-driven transitions quiet: high thirst/energy
+/// thresholds mean a rabbit with mid-range transients is Idle under
+/// the base chain. Scared routing then depends entirely on predator
+/// presence and critical thresholds, which is what the tests below
+/// exercise.
+Genes scared_test_genes() {
+    return Genes{/*action_delay=*/1.0F,
+                 /*energy_threshold=*/0.0F,
+                 /*thirst_threshold=*/0.99F,
+                 /*libido_threshold=*/0.99F,
+                 /*libido_change_per_tick=*/0.0F,
+                 /*restlessness=*/0.0F};
+}
+
+}  // namespace
+
+TEST_CASE("Rabbit::transition_state routes to Scared when fox is in radius",
+          "[rabbit][scared][transition-state]") {
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.5F,
+                                      0.5F, 0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Scared);
+}
+
+TEST_CASE("Rabbit::transition_state falls through to base chain with no predator",
+          "[rabbit][scared][transition-state]") {
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.5F,
+                                      0.5F, 0.0F, 0);
+    grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
+
+    r->seek();
+    // With scared_test_genes, mid-range transients make all three
+    // gene-driven branches fail and the chain falls through to Idle.
+    REQUIRE(r->state() == Animal::State::Idle);
+}
+
+TEST_CASE("Critical thirst overrides Scared (brief p.19)",
+          "[rabbit][scared][transition-state]") {
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    // thirst 0.95 is above kCriticalThirst (0.9); predator in radius.
+    // The rabbit risks the predator to seek water, so state is
+    // Thirsty not Scared.
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.8F,
+                                      0.95F, 0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Thirsty);
+}
+
+TEST_CASE("Critical energy overrides Scared (brief p.19)",
+          "[rabbit][scared][transition-state]") {
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    // energy 0.05 is below kCriticalEnergy (0.1), thirst not critical;
+    // predator in radius. Rabbit risks predator to seek food.
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.05F,
+                                      0.5F, 0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Hungry);
+}
+
+TEST_CASE("Both critical thresholds with predator: thirst wins",
+          "[rabbit][scared][transition-state]") {
+    // Matches the base chain - check thirst before hunger
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(5, 5), 0.05F,
+                                      0.95F, 0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(6, 5), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(5, 5), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(6, 5), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Thirsty);
+}
+
+TEST_CASE("Dead thirst/energy short-circuits transition_state",
+          "[rabbit][scared][transition-state]") {
+    Grid grid(5, 5);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(2, 2), 0.5F,
+                                      1.0F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Dead);
+}
+
+TEST_CASE("seek_scared stores the nearest Bush tile as target",
+          "[rabbit][scared][seek-scared]") {
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    grid.setLandTypeAt(coords(5, 3), LandType::Bush);
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(3, 3), 0.5F,
+                                      0.5F, 0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(4, 3), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(4, 3), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Scared);
+
+    // Bush target visible in the move step: rabbit steps east towards
+    // the bush at (5, 3). Observing the step direction is how we
+    // verify target_ without exposing it.
+    const coords before = r->position();
+    r->move();
+    REQUIRE(r->position().first > before.first);
+}
+
+TEST_CASE("move_scared stays still when already on a Bush tile",
+          "[rabbit][scared][move-scared]") {
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    grid.setLandTypeAt(coords(3, 3), LandType::Bush);
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(3, 3), 0.5F,
+                                      0.5F, 0.0F, 0);
+    // Fox on Ground so the rabbit's Scared state still fires (the
+    // bush-filter only applies to fox-seeking-rabbit, not the reverse).
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(4, 3), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(4, 3), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Scared);
+    r->move();
+    REQUIRE(r->position() == coords(3, 3));
+}
+
+TEST_CASE("move_scared flees from cached predator when no bush in radius",
+          "[rabbit][scared][move-scared]") {
+    // Open-field grid with no bushes. Predator to the east at (6, 3);
+    // rabbit at (3, 3) flees towards the west or stays, never east.
+    // Exercises the cache path: transition_state's search result is
+    // reused in move_scared to avoid a second radius walk.
+    Grid grid(10, 10);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r = std::make_shared<Rabbit>(grid, rng, births, scared_test_genes(), coords(3, 3), 0.5F,
+                                      0.5F, 0.0F, 0);
+    auto f = std::make_shared<Fox>(grid, rng, births, scared_test_genes(), coords(5, 3), 0.5F, 0.5F,
+                                   0.0F, 0);
+    grid.register_animal(coords(3, 3), std::weak_ptr<Animal>(r));
+    grid.register_animal(coords(5, 3), std::weak_ptr<Animal>(f));
+
+    r->seek();
+    REQUIRE(r->state() == Animal::State::Scared);
+
+    r->move();
+    REQUIRE(r->position().first <= 3);  // never stepped east towards the fox
 }

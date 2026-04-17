@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "Fox.hpp"
 #include "Grid.hpp"
 #include "Rabbit.hpp"
 
@@ -535,44 +536,52 @@ Genes idle_only_low_energy_genes() {
 
 TEST_CASE("move marks animal Dead when the movement debit reaches zero energy",
           "[animal][move][death]") {
-    // Rabbit starts with energy exactly equal to the movement penalty. A
+    // Uses Fox instead of Rabbit because Rabbit's §3.3 transition_state
+    // override routes animals with energy below kCriticalEnergy (0.1)
+    // straight to Hungry. Fox keeps the base chain, so with
+    // idle_only_low_energy_genes it stays Idle at sub-penalty energy.
+    //
+    // Fox starts with energy exactly equal to its movement penalty. A
     // single step consumes all of it: post-debit energy is 0.0, which
     // satisfies the <= 0 death condition. The scaffold must set Dead so
     // the same-tick interact() sees it through the Dead switch arm.
     std::mt19937 rng(42);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
-    const float penalty = 0.002F;  // Rabbit's movement_energy_penalty()
-    Rabbit r(grid, rng, births, idle_only_low_energy_genes(), coords(2, 2),
-             /*energy=*/penalty, /*thirst=*/0.1F, 0.0F, 0);
+    const float penalty = 0.004F;  // Fox's movement_energy_penalty()
+    Fox f(grid, rng, births, idle_only_low_energy_genes(), coords(2, 2),
+          /*energy=*/penalty, /*thirst=*/0.1F, 0.0F, 0);
 
-    r.seek();
-    REQUIRE(r.state() == Animal::State::Idle);
+    f.seek();
+    REQUIRE(f.state() == Animal::State::Idle);
 
-    r.move();
+    f.move();
 
-    REQUIRE(r.state() == Animal::State::Dead);
-    REQUIRE(r.energy() <= 0.0F);
+    REQUIRE(f.state() == Animal::State::Dead);
+    REQUIRE(f.energy() <= 0.0F);
 }
 
 TEST_CASE("move does not mark Dead when post-move energy is still positive",
           "[animal][move][death]") {
-    // Rabbit starts with energy one hair above the movement penalty. A
-    // single step leaves energy just above zero; the <= 0 condition must
-    // not fire. Ensures the check does not round tiny positive values
-    // into false deaths.
+    // Fox used for the same reason as the prior test: Rabbit's §3.3
+    // critical-energy routing would force Hungry at sub-0.1 energy.
+    //
+    // Fox starts with energy one hair above the movement penalty. A
+    // single step leaves energy just above zero; the <= 0 condition
+    // must not fire. Ensures the check does not round tiny positive
+    // values into false deaths.
     std::mt19937 rng(42);
     std::vector<std::shared_ptr<Animal>> births;
     Grid grid(5, 5);
-    const float penalty = 0.002F;
-    Rabbit r(grid, rng, births, idle_only_low_energy_genes(), coords(2, 2),
-             /*energy=*/penalty + 0.001F, 0.1F, 0.0F, 0);
+    const float penalty = 0.004F;
+    Fox f(grid, rng, births, idle_only_low_energy_genes(), coords(2, 2),
+          /*energy=*/penalty + 0.001F, 0.1F, 0.0F, 0);
 
-    r.seek();
-    r.move();
+    f.seek();
+    f.move();
 
-    REQUIRE(r.state() == Animal::State::Idle);
-    REQUIRE(r.energy() > 0.0F);
+    REQUIRE(f.state() == Animal::State::Idle);
+    REQUIRE(f.energy() > 0.0F);
 }
 
 // --- Animal::inherit_from (brief §2.4.1) ------------------------------------

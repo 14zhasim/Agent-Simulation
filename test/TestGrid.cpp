@@ -1128,6 +1128,114 @@ TEST_CASE("getTotalRabbitsAt filters out expired weak_ptrs", "[grid][total-rabbi
     REQUIRE(grid.getTotalRabbitsAt(coords(2, 2)) == 0);
 }
 
+// --- getNumRabbits / getNumFoxes ---
+
+TEST_CASE("getNumRabbits and getNumFoxes on empty grid are zero", "[grid][num-animals]") {
+    Grid grid(4, 4);
+    REQUIRE(grid.getNumRabbits() == 0);
+    REQUIRE(grid.getNumFoxes() == 0);
+}
+
+TEST_CASE("getNumRabbits sums over all cells", "[grid][num-animals]") {
+    Grid grid(5, 5);
+    Rng rng(1);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r1 =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(0, 0), 0.5F, 0.5F, 0.0F, 0);
+    auto r2 =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 3), 0.5F, 0.5F, 0.0F, 0);
+    auto r3 =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(4, 4), 0.5F, 0.5F, 0.0F, 0);
+    grid.register_animal(coords(0, 0), std::weak_ptr<Animal>(r1));
+    grid.register_animal(coords(2, 3), std::weak_ptr<Animal>(r2));
+    grid.register_animal(coords(4, 4), std::weak_ptr<Animal>(r3));
+
+    REQUIRE(grid.getNumRabbits() == 3);
+    REQUIRE(grid.getNumFoxes() == 0);
+}
+
+TEST_CASE("getNumRabbits drops when animals expire", "[grid][num-animals]") {
+    Grid grid(3, 3);
+    Rng rng(1);
+    std::vector<std::shared_ptr<Animal>> births;
+    {
+        auto r =
+            std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
+        grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r));
+        REQUIRE(grid.getNumRabbits() == 1);
+    }  // rabbit dies here
+    REQUIRE(grid.getNumRabbits() == 0);
+}
+
+// --- getTotalFoxesAt (§3 per-cell fox counter) ------------------------------
+
+TEST_CASE("getTotalFoxesAt returns 0 on an empty cell", "[grid][total-foxes-at]") {
+    Grid grid(3, 3);
+    REQUIRE(grid.getTotalFoxesAt(coords(1, 1)) == 0);
+}
+
+TEST_CASE("getTotalFoxesAt ignores rabbits on the cell", "[grid][total-foxes-at]") {
+    // Species filter: rabbit on cell must not bump the fox counter.
+    Grid grid(3, 3);
+    Rng rng(0);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto r =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(1, 1), 0.5F, 0.5F, 0.0F, 0);
+    grid.register_animal(coords(1, 1), std::weak_ptr<Animal>(r));
+
+    REQUIRE(grid.getTotalFoxesAt(coords(1, 1)) == 0);
+    REQUIRE(grid.getTotalRabbitsAt(coords(1, 1)) == 1);
+}
+
+// Tests with an actual Fox instance will come in next commit
+
+// --- getRandomValidTile (§3 species-agnostic spawn helper) ------------------
+
+TEST_CASE("getRandomValidTile respects Rabbit::kBlockedTiles",
+          "[grid][random-valid-tile]") {
+    // Pulls the blocked list from the species static so the test
+    // tracks the source of truth. If the species' blocked list ever
+    // changes, no hardcoded literal to update here.
+    Grid grid(10, 10);
+    Rng rng(42);
+    grid.setLandTypeAt(coords(0, 0), LandType::Water);
+    grid.setLandTypeAt(coords(1, 0), LandType::Bush);
+    grid.setLandTypeAt(coords(2, 0), LandType::Grass);
+
+    for (int i = 0; i < 50; ++i) {
+        coords c = grid.getRandomValidTile(Rabbit::kBlockedTiles, rng);
+        for (LandType blocked : Rabbit::kBlockedTiles) {
+            REQUIRE(grid.getLandTypeAt(c) != blocked);
+        }
+    }
+}
+
+// TODO: analogous test for Fox::kBlockedTiles lands with the Fox class.
+
+TEST_CASE("getRandomValidTile with empty blocked list permits any tile",
+          "[grid][random-valid-tile]") {
+    Grid grid(3, 3);
+    Rng rng(1);
+    // No cells blocked; any tile is valid. Assert the call
+    // succeeds and returns an in-bounds coord.
+    coords c = grid.getRandomValidTile({}, rng);
+    REQUIRE(c.first >= 0);
+    REQUIRE(c.first < 3);
+    REQUIRE(c.second >= 0);
+    REQUIRE(c.second < 3);
+}
+
+TEST_CASE("getRandomValidTile throws when no valid tiles exist", "[grid][random-valid-tile]") {
+    Grid grid(2, 2);
+    Rng rng(1);
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            grid.setLandTypeAt(coords(x, y), LandType::Water);
+        }
+    }
+    REQUIRE_THROWS_AS(grid.getRandomValidTile({LandType::Water}, rng), std::runtime_error);
+}
+
 // --- find_libidinous_animal_at (brief §2.4) ---------------------------------
 
 namespace {
@@ -1230,6 +1338,69 @@ TEST_CASE("find_libidinous_animal_at excludes self", "[grid][find-libidinous-ani
     auto found = grid.find_libidinous_animal_at(coords(2, 2), Species::Rabbit, *caller);
 
     REQUIRE(found == nullptr);
+}
+
+// --- find_alive_animal_at (§3 Grid helper) ----------------------------------
+
+TEST_CASE("find_alive_animal_at returns the alive rabbit on a cell", "[grid][find-alive-animal]") {
+    Grid grid(5, 5);
+    Rng rng(42);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto rabbit =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 0.5F, 0.5F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
+
+    auto found = grid.find_alive_animal_at(coords(2, 2), Species::Rabbit);
+    REQUIRE(found != nullptr);
+    REQUIRE(found.get() == rabbit.get());
+}
+
+TEST_CASE("find_alive_animal_at returns nullptr on an empty cell", "[grid][find-alive-animal]") {
+    Grid grid(5, 5);
+    auto found = grid.find_alive_animal_at(coords(3, 3), Species::Rabbit);
+    REQUIRE(found == nullptr);
+}
+
+TEST_CASE("find_alive_animal_at filters by species", "[grid][find-alive-animal]") {
+    Grid grid(5, 5);
+    Rng rng(42);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto rabbit =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 0.5F, 0.5F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
+
+    REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Fox) == nullptr);
+    REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Rabbit) != nullptr);
+}
+
+TEST_CASE("find_alive_animal_at skips expired weak_ptrs", "[grid][find-alive-animal]") {
+    Rng rng(42);
+    std::vector<std::shared_ptr<Animal>> births;
+    Grid grid(5, 5);
+    {
+        auto r =
+            std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 1.0F, 0.0F, 0.0F, 0);
+        grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(r));
+        REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Rabbit) != nullptr);
+    }  // r destroyed; weak_ptr expires
+
+    REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Rabbit) == nullptr);
+}
+
+TEST_CASE("find_alive_animal_at filters Dead animals", "[grid][find-alive-animal]") {
+    // Rabbit is driven into Dead by setting thirst above the death
+    // threshold and calling update() once; this avoids needing the
+    // §3 apply_death mutator for this test.
+    Grid grid(5, 5);
+    Rng rng(42);
+    std::vector<std::shared_ptr<Animal>> births;
+    auto rabbit =
+        std::make_shared<Rabbit>(grid, rng, births, Genes{}, coords(2, 2), 0.5F, 1.5F, 0.0F, 0);
+    grid.register_animal(coords(2, 2), std::weak_ptr<Animal>(rabbit));
+
+    rabbit->update();  // thirst already >= 1.0 => marks Dead
+    REQUIRE(rabbit->state() == Animal::State::Dead);
+    REQUIRE(grid.find_alive_animal_at(coords(2, 2), Species::Rabbit) == nullptr);
 }
 
 TEST_CASE("find_libidinous_animal_at skips rabbits that already mated this tick",

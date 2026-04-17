@@ -1,5 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
+
+#include <iostream>
+#include <sstream>
+#include <string>
 #include <type_traits>
 
 #include "Genes.hpp"
@@ -237,8 +241,12 @@ TEST_CASE("population grows over 100 ticks with 4 libidinous rabbits and food",
     grid.setLandTypeAt(coords(4, 4), LandType::Grass);
     grid.setLandTypeAt(coords(6, 6), LandType::Grass);
     Simulation sim(std::move(grid), rng, /*print_interval=*/10000);
+    // Spawn positions chosen off the water cells above; pre-§3
+    // add_rabbit silently accepted any tile, but it now rejects the
+    // species' blocked list (Water), so overlapping spawns throw.
+    const coords starts[4] = {coords(4, 4), coords(5, 4), coords(4, 5), coords(6, 6)};
     for (int i = 0; i < 4; ++i) {
-        sim.add_rabbit(coords(5, 5 - i % 2), sim_libidinous_genes());
+        sim.add_rabbit(starts[i], sim_libidinous_genes());
     }
 
     std::size_t peak = sim.population(Species::Rabbit);
@@ -248,4 +256,84 @@ TEST_CASE("population grows over 100 ticks with 4 libidinous rabbits and food",
     }
 
     REQUIRE(peak > 4);
+}
+
+// ============================================================
+// Simulation::add_fox and blocked-tile invariant (brief §3)
+// ============================================================
+
+TEST_CASE("add_fox grows the fox population by one", "[simulation][add-fox]") {
+    Grid grid(5, 5);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng);
+    sim.add_fox(coords(2, 2), make_test_genes());
+    REQUIRE(sim.population(Species::Fox) == 1);
+    REQUIRE(sim.population(Species::Rabbit) == 0);
+}
+
+TEST_CASE("add_fox registers the fox with the grid view", "[simulation][add-fox]") {
+    Grid grid(5, 5);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng);
+    sim.add_fox(coords(1, 3), make_test_genes());
+    REQUIRE(sim.grid().getTotalFoxesAt(coords(1, 3)) == 1);
+}
+
+TEST_CASE("add_fox rejects Water tiles", "[simulation][add-fox][blocked-tile]") {
+    Grid grid(3, 3);
+    grid.setLandTypeAt(coords(1, 1), LandType::Water);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng);
+    REQUIRE_THROWS_AS(sim.add_fox(coords(1, 1), make_test_genes()), std::invalid_argument);
+}
+
+TEST_CASE("add_fox rejects Bush tiles", "[simulation][add-fox][blocked-tile]") {
+    Grid grid(3, 3);
+    grid.setLandTypeAt(coords(1, 1), LandType::Bush);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng);
+    REQUIRE_THROWS_AS(sim.add_fox(coords(1, 1), make_test_genes()), std::invalid_argument);
+}
+
+TEST_CASE("add_rabbit rejects Water tiles", "[simulation][add-rabbit][blocked-tile]") {
+    // Pre-§3 add_rabbit silently accepted any tile; this invariant is
+    // added alongside the §3 wiring so both spawn paths guard against
+    // programmatic misuse uniformly.
+    Grid grid(3, 3);
+    grid.setLandTypeAt(coords(1, 1), LandType::Water);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng);
+    REQUIRE_THROWS_AS(sim.add_rabbit(coords(1, 1), make_test_genes()), std::invalid_argument);
+}
+
+TEST_CASE("add_rabbit still accepts Bush tiles", "[simulation][add-rabbit]") {
+    // Rabbit's blocked list is only {Water}; Bush must remain a valid
+    // spawn location (brief p.15: rabbits walk on ground, bush, grass).
+    Grid grid(3, 3);
+    grid.setLandTypeAt(coords(1, 1), LandType::Bush);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng);
+    REQUIRE_NOTHROW(sim.add_rabbit(coords(1, 1), make_test_genes()));
+    REQUIRE(sim.population(Species::Rabbit) == 1);
+}
+
+TEST_CASE("Simulation::run prints Foxes count alongside Rabbits",
+          "[simulation][run][print]") {
+    // Brief p.18 requires the fox population size at the bottom of
+    // the print-out. Captures stdout for one tick with print_interval
+    // = 1 to guarantee the print block fires.
+    Grid grid(5, 5);
+    Rng rng(0);
+    Simulation sim(std::move(grid), rng, /*print_interval=*/1);
+    sim.add_rabbit(coords(1, 1), make_test_genes());
+    sim.add_fox(coords(3, 3), make_test_genes());
+
+    std::ostringstream oss;
+    auto* old_buf = std::cout.rdbuf(oss.rdbuf());
+    sim.run(1);
+    std::cout.rdbuf(old_buf);
+
+    const std::string out = oss.str();
+    REQUIRE(out.find("Foxes: 1") != std::string::npos);
+    REQUIRE(out.find("Rabbits: 1") != std::string::npos);
 }
