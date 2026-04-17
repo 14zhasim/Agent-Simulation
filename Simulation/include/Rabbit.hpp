@@ -23,12 +23,34 @@ class Rabbit : public Animal {
     static constexpr float kCriticalEnergy = 0.1F;
     static constexpr float kCriticalThirst = 0.9F;
 
+    /// Species-wide blocked tile list (brief p.15). Exposed as a class
+    /// static so `EcoSim` and tests can pass it to
+    /// `Grid::getRandomValidTile` without constructing a Rabbit first.
+    /// The virtual `blocked_tiles()` returns a reference to this same
+    /// storage, keeping a single source of truth.
+    static const std::vector<LandType> kBlockedTiles;
+
    protected:
+    void transition_state() override;
+
     void seek_hungry() override;
     void move_hungry() override;
     void interact_hungry() override;
 
-    void seek_libidinous() override;
-    void move_libidinous() override;
-    void interact_libidinous() override;
+    void seek_scared() override;
+    void move_scared() override;
+
+    // Libidinous seek/move/interact are implemented on Animal base
+    //  and shared between Rabbit and Fox. 
+
+    [[nodiscard]] std::shared_ptr<Animal> make_offspring(const Genes& genes,
+                                                         coords pos) const override;
+
+   private:
+    /// Populated by transition_state when a predator is detected within
+    /// sense radius; read by move_scared to flee without running a
+    /// second grid search. Invariant: if state_ == Scared then this
+    /// was set by the same tick's transition_state call, so
+    /// move_scared can read it unconditionally.
+    std::optional<coords> last_predator_pos_;
 };

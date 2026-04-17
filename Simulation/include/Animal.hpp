@@ -118,6 +118,18 @@ class Animal {
     /// of every tick by `Simulation::passive_phase` before `update()`.
     void clear_mated_flag() { mated_this_tick_ = false; }
 
+    /**
+     * @brief Mark this animal Dead. Invoked cross-animal in
+     * `Fox::interact_hungry` (brief §3.2) so the prey rabbit's state
+     * transitions immediately, matching brief p.18's "replenish its
+     * energy to maximum" being an in-tick effect. Idempotent.
+     * Public because C++'s protected-access rule forbids Fox from
+     * calling a protected Animal method on a Rabbit (Fox is not in
+     * Rabbit's hierarchy); Dead is an observable state anyway and no
+     * other invariant is mutated.
+     */
+    void apply_death() { state_ = State::Dead; }
+
     // --- Pure-virtual species constants ---------------------------------
 
     [[nodiscard]] virtual Species species() const = 0;
@@ -164,9 +176,11 @@ class Animal {
     /// Per-species hook; rabbits look for grass (brief §2.2.3), foxes for
     /// rabbits (brief p.18).
     virtual void seek_hungry() = 0;
-    /// Per-species hook; each species looks for a mate of its own kind
-    /// (brief §2.4).
-    virtual void seek_libidinous() = 0;
+    /// Shared across species (brief §2.4 + §3): closest libidinous
+    /// same-species animal within sense radius, excluding self and
+    /// already-mated ones. Species filter uses `species()` on self so
+    /// Rabbit and Fox share the body unchanged. 
+    void seek_libidinous();
     /// Default empty body; only rabbits can be Scared, so only rabbits
     /// override (brief p.19).
     virtual void seek_scared() {}
@@ -192,7 +206,10 @@ class Animal {
     /// `Animal::move()`.
     void move_thirsty();
     virtual void move_hungry() = 0;
-    virtual void move_libidinous() = 0;
+    /// Shared across species (brief §2.4 + §3): stay still on target
+    /// cell; step toward target if seek found one; otherwise random
+    /// step. Non-virtual; neither species overrides.
+    void move_libidinous();
     virtual void move_scared() {}  // kept so that switch/case for move() and seek()
     // step can be implemented in base animal class for extensibility - only rabbit class
     // will override with its own implementation
@@ -204,7 +221,11 @@ class Animal {
     /// no change applied to Grid cell/tile.
     void interact_thirsty();
     virtual void interact_hungry() = 0;
-    virtual void interact_libidinous() = 0;
+    /// Shared across species (brief §2.4 + §3): same-tile libidinous
+    /// mate produces one newborn whose species is chosen by
+    /// `make_offspring` (virtual). Non-virtual; neither species
+    /// overrides.
+    void interact_libidinous();
     // No interact_idle or interact_scared; these states have no interact
     // action (brief pp.15, 19).
 
@@ -240,9 +261,24 @@ class Animal {
 
     /**
      * @brief Apply the brief §2.4 mating cost to this animal. Drains
-     * energy by 0.4, zeroes libido so the animal ceases to be libidinous, 
-     * and sets the per-tick race flag. Called on both partners inside 
-     * `Rabbit::interact_libidinous` and for Fox in the future
+     * energy by 0.4, zeroes libido so the animal ceases to be libidinous,
+     * and sets the per-tick race flag. Called on both partners inside
+     * `Animal::interact_libidinous` (§3 lift) for both species.
      */
     void apply_mating();
+
+    /**
+     * @brief Construct a newborn of this animal's species with the
+     * given Genes at `pos`. Dispatched by `Animal::interact_libidinous`
+     * after a successful mating, so each subclass returns a
+     * `shared_ptr` to its own concrete type without Animal needing to
+     * know which concrete species exists.
+     *
+     * @param genes Inherited Genes (Gaussian draws from both parents).
+     * @param pos   Birthplace (same tile as the mating pair).
+     * @return Shared pointer to the newborn; caller pushes into
+     *         `pending_births_` for end-of-tick merge.
+     */
+    [[nodiscard]] virtual std::shared_ptr<Animal> make_offspring(const Genes& genes,
+                                                                 coords pos) const = 0;
 };

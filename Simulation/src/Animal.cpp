@@ -225,6 +225,43 @@ void Animal::apply_mating() {
     mated_this_tick_ = true;
 }
 
+void Animal::seek_libidinous() {
+    target_ = grid_.search(pos_, sense_radius(), [&](int x, int y) {
+        return grid_.find_libidinous_animal_at(coords(x, y), species(), *this) != nullptr;
+    });
+}
+
+void Animal::move_libidinous() {
+    if (target_.has_value() && pos_ == *target_) {
+        return;
+    }
+    if (!target_.has_value()) {
+        take_random_step();
+        return;
+    }
+    pos_ = grid_.plotNextMove(pos_, *target_, blocked_tiles(),
+                              /*moveTowards=*/true);
+}
+
+void Animal::interact_libidinous() {
+    if (mated_this_tick_) {
+        return;
+    }
+    auto mate = grid_.find_libidinous_animal_at(pos_, species(), *this);
+    if (!mate) {
+        return;
+    }
+    // apply_mating is protected on Animal; the call through
+    // shared_ptr<Animal> works because this method is itself on
+    // Animal, so access is in-class (in previous commits, downcast
+    // required in Rabbit's version of the implementation).
+    apply_mating();
+    mate->apply_mating();
+
+    const Genes child_genes = Animal::inherit_from(genes_, mate->genes(), rng_);
+    pending_births_.push_back(make_offspring(child_genes, pos_));
+}
+
 Genes Animal::inherit_from(const Genes& mother, const Genes& father, Rng& rng) {
     // One Gaussian draw with mu = (m + f) / 2, sigma = 0.2 * mu (brief
     // §2.4.1). Brief literal: sigma is not wrapped in std::abs because

@@ -8,11 +8,57 @@ Rabbit::Rabbit(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pendi
                int wait_time)
     : Animal(grid, rng, pending_births, genes, pos, energy, thirst, libido, wait_time) {}
 
-const std::vector<LandType>& Rabbit::blocked_tiles() const {
-    // Function-local static; one allocation per program, returned by const
-    // reference. Zero per-call cost and no per-instance storage cost.
-    static const std::vector<LandType> kBlocked = {LandType::Water};
-    return kBlocked;
+const std::vector<LandType> Rabbit::kBlockedTiles = {LandType::Water};
+
+const std::vector<LandType>& Rabbit::blocked_tiles() const { return kBlockedTiles; }
+
+void Rabbit::transition_state() {
+    // Rabbit's state routing (brief §3.3) extends the base chain with
+    // Scared and with critical-threshold absolute overrides. 
+    if (thirst_ >= 1.0F || energy_ <= 0.0F) {
+        state_ = State::Dead;
+        return;
+    }
+    if (thirst_ > kCriticalThirst) {
+        state_ = State::Thirsty;
+        return;
+    }
+    if (energy_ < kCriticalEnergy) {
+        state_ = State::Hungry;
+        return;
+    }
+    // grid_.search returns the nearest matching cell's coordinates,
+    // so we keep the predator's position for move_scared 
+    const auto predator = grid_.search(pos_, sense_radius(), [&](int x, int y) {
+        return grid_.find_alive_animal_at({x, y}, Species::Fox) != nullptr;
+    });
+    if (predator.has_value()) {
+        last_predator_pos_ = predator;
+        state_ = State::Scared;
+        return;
+    }
+    Animal::transition_state();
+}
+
+void Rabbit::seek_scared() {
+    target_ = grid_.search(pos_, sense_radius(), [&](int x, int y) {
+        return grid_.getLandTypeAt({x, y}) == LandType::Bush;
+    });
+}
+
+void Rabbit::move_scared() {
+    if (grid_.getLandTypeAt(pos_) == LandType::Bush) {
+        return;
+    }
+    if (target_.has_value()) {
+        pos_ = grid_.plotNextMove(pos_, *target_, blocked_tiles(), /*moveTowards=*/true);
+        return;
+    }
+    // Invariant: state_ == Scared implies transition_state set
+    // last_predator_pos_ this same tick, so can move one step in opposite
+    // direction to predator
+    pos_ = grid_.plotNextMove(pos_, *last_predator_pos_, blocked_tiles(),
+                              /*moveTowards=*/false);
 }
 
 void Rabbit::seek_hungry() {
@@ -52,61 +98,12 @@ void Rabbit::interact_hungry() {
     energy_ = 1.0F;
 }
 
-void Rabbit::seek_libidinous() {
-    // Brief §2.4 seek: closest libidinous rabbit within sense radius,
-    // excluding self and already-mated animals. The predicate queries
-    // find_libidinous_animal_at at each candidate cell; the helper
-    // encapsulates the five-filter chain (species, Libidinous state, not
-    // self, not already mated, not expired).
-    target_ = grid_.search(pos_, sense_radius(), [&](int x, int y) {
-        return grid_.find_libidinous_animal_at(coords(x, y), Species::Rabbit, *this) != nullptr;
-    });
-}
-
-void Rabbit::move_libidinous() {
-    // Brief §2.4 move: stay still on target cell; step toward target if
-    // seek found one; otherwise random step.
-    if (target_.has_value() && pos_ == *target_) {
-        return;
-    }
-    if (!target_.has_value()) {
-        take_random_step();
-        return;
-    }
-    pos_ = grid_.plotNextMove(pos_, *target_, blocked_tiles(),
-                              /*moveTowards=*/true);
-}
-
-void Rabbit::interact_libidinous() {
-    // Brief §2.4 interact: same-tile libidinous mate produces one newborn
-    // at the same position. The race guard skips this animal if it already
-    // mated earlier in this tick's iteration.
-    if (mated_this_tick_) {
-        return;
-    }
-    // find_libidinous_animal_at filters species, Libidinous state, self, and
-    // mated_this_tick; nullptr means no eligible mate on this cell.
-    auto mate = grid_.find_libidinous_animal_at(pos_, Species::Rabbit, *this);
-    if (!mate) {
-        return;
-    }
-
-    // Drain both parents and flag them (brief §2.4, -0.4 energy fixed).
-    // apply_mating is protected on Animal, so calling it on `mate` (whose
-    // static type is shared_ptr<Animal>) fails C++'s protected-access rule,
-    // which requires the target to have Rabbit's own type. The cast is safe
-    // because find_libidinous_animal_at filtered by Species::Rabbit.
-    apply_mating();
-    static_cast<Rabbit*>(mate.get())->apply_mating();
-
-    // Offspring: genes drawn through Animal::inherit_from (brief §2.4.1). Transient
-    // state is deterministic: energy fixed at 0.6 by brief; thirst and libido
-    // start at 0 (a fresh baby is not libidinous); wait_time set to a full
-    // action_delay countdown so the newborn cannot act before one delay
-    // has elapsed. lround avoids the downward bias of truncation.
-    const Genes child_genes = Animal::inherit_from(genes_, mate->genes(), rng_);
-    const int child_wait = static_cast<int>(std::lround(child_genes.action_delay));
-    pending_births_.push_back(std::make_shared<Rabbit>(grid_, rng_, pending_births_, child_genes,
-                                                       pos_, /*energy=*/0.6F, /*thirst=*/0.0F,
-                                                       /*libido=*/0.0F, child_wait));
+std::shared_ptr<Animal> Rabbit::make_offspring(const Genes& genes, coords pos) const {
+    // lround, not static_cast<int>, so the float->int conversion
+    // rounds rather than truncates toward zero; truncation would
+    // bias wait_time downward over generations.
+    const int child_wait = static_cast<int>(std::lround(genes.action_delay));
+    return std::make_shared<Rabbit>(grid_, rng_, pending_births_, genes, pos,
+                                    /*energy=*/0.6F, /*thirst=*/0.0F,
+                                    /*libido=*/0.0F, child_wait);
 }
