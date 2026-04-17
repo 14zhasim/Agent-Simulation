@@ -34,6 +34,8 @@ void Fox::seek_hungry() {
 }
 
 void Fox::move_hungry() {
+    // plotNextMove returns `start` when target_ == pos_; 
+    // movement penalty not applied
     if (!target_.has_value()) {
         take_random_step();
         return;
