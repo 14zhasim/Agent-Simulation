@@ -124,6 +124,8 @@ SimConfig parse_args(int argc, char** argv, bool& show_help) {
             cfg.timesteps = parse_int(flag, require_value(argc, argv, ++i, flag));
         } else if (flag == "-i") {
             cfg.output_interval = parse_int(flag, require_value(argc, argv, ++i, flag));
+        } else if (flag == "-d") {
+            cfg.visualisation_delay_ms = parse_int(flag, require_value(argc, argv, ++i, flag));
         } else if (flag == "-o") {
             cfg.output_file = require_value(argc, argv, ++i, flag);
         } else {
@@ -156,7 +158,11 @@ void print_help(std::ostream& os) {
        << "  -s <int>      Tiles per pond (pool size)       (default: 10)\n"
        << "  -t <int>      Total simulation timesteps       (default: 1000)\n"
        << "  -i <int>      Output interval (timesteps)      (default: 100)\n"
-       << "  -o <path>     Output CSV file path             (default: output.csv)\n"
+       << "  -d <int>      Delay (milliseconds) between visible state updates,\n"
+       << "                applied once per output interval for live\n"
+       << "                monitoring.                      (default: 0)\n"
+       << "  -o <name>     Output CSV filename, written to outputs/section_4/<name>\n"
+       << "                                                 (default: output.csv)\n"
        << "\n"
        << "If no flags are provided, this help message is printed and the program\n"
        << "exits without running a simulation.\n"

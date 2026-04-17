@@ -1,18 +1,22 @@
 #include "Simulation.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
+#include "CsvWriter.hpp"
 #include "Fox.hpp"
 #include "Rabbit.hpp"
+#include "Statistics.hpp"
 
 namespace {
 
 /// Throw when `pos` lies on a tile the species cannot walk on; factored
-/// so both spawn paths share one error shape. 
+/// so both spawn paths share one error shape.
 void reject_if_blocked(const Grid& grid, coords pos, const std::vector<LandType>& blocked,
                        const char* who) {
     const LandType t = grid.getLandTypeAt(pos);
@@ -26,6 +30,19 @@ void reject_if_blocked(const Grid& grid, coords pos, const std::vector<LandType>
 
 Simulation::Simulation(Grid grid, Rng& rng, int print_interval)
     : grid_(std::move(grid)), rng_(rng), print_interval_(print_interval) {}
+
+Simulation::Simulation(Grid grid, Rng& rng, CsvWriter& writer, int print_interval,
+                       int visualisation_delay_ms)
+    : grid_(std::move(grid)),
+      rng_(rng),
+      print_interval_(print_interval),
+      writer_(&writer),
+      visualisation_delay_ms_(visualisation_delay_ms) {
+    // Header goes out at construction so the CSV file is valid even if
+    // run() is never called (zero-timestep case still leaves a parsable
+    // file with one header line).
+    writer_->write_header();
+}
 
 void Simulation::add_rabbit(coords pos, Genes genes) {
     reject_if_blocked(grid_, pos, Rabbit::kBlockedTiles, "add_rabbit");
@@ -77,14 +94,35 @@ std::size_t Simulation::population(Species s) const {
 }
 
 void Simulation::run(int timesteps) {
+    // emit BEFORE each tick (and once after the loop) so the first CSV
+    // row carries the initial state at time=0. Brief p.21 example
+    // shows t=0 as the first data line; printing after tick-0 would
+    // instead record state after a tick had already run.
     for (int i = 0; i < timesteps; ++i) {
-        tick();
         if (i % print_interval_ == 0) {
-            grid_.printGrid();
-            std::cout << "Rabbits: " << population(Species::Rabbit)
-                      << "  Foxes: " << population(Species::Fox)
-                      << "  Grass: " << grid_.count_available_grass() << std::endl;
+            emit(i);
         }
+        tick();
+    }
+    emit(timesteps);
+}
+
+void Simulation::emit(int tick) {
+    // Aggregate both species once; feed the stdout summary AND the CSV
+    // row from the same snapshot so the two outputs never disagree.
+    const SpeciesStats rabbit_stats = Statistics::aggregate(animals_, Species::Rabbit);
+    const SpeciesStats fox_stats = Statistics::aggregate(animals_, Species::Fox);
+    const std::size_t grass = grid_.count_available_grass();
+
+    grid_.printGrid();
+    std::cout << "Rabbits: " << rabbit_stats.population << "  Foxes: " << fox_stats.population
+              << "  Grass: " << grass << std::endl;
+
+    if (writer_ != nullptr) {
+        writer_->write_row(tick, grass, rabbit_stats, fox_stats);
+    }
+    if (visualisation_delay_ms_ > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(visualisation_delay_ms_));
     }
 }
 

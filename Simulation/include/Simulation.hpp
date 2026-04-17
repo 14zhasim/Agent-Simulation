@@ -8,6 +8,8 @@
 #include "Grid.hpp"
 #include "utils.hpp"
 
+class CsvWriter;  // forward decl; Simulation.cpp includes the full header
+
 /**
  * @brief Owns Grid, master RNG, and the animal container; drives the tick loop.
  *
@@ -33,6 +35,20 @@ class Simulation {
      *                       output (brief -i flag; default 10).
      */
     Simulation(Grid grid, Rng& rng, int print_interval = 10);
+
+    /**
+     * @brief §4 overload: accepts a CsvWriter for the brief p.21 stats
+     * output and an optional visualisation delay for live monitoring.
+     * Calls `writer.write_header()` in the body so the file opens with
+     * a valid header before `run()` emits the first row.
+     *
+     * @param writer                Non-owning reference; caller owns the
+     *                              underlying std::ofstream.
+     * @param visualisation_delay_ms Per-emit sleep in milliseconds; 0 skips
+     *                              the sleep branch entirely (brief p.21 hint).
+     */
+    Simulation(Grid grid, Rng& rng, CsvWriter& writer, int print_interval = 10,
+               int visualisation_delay_ms = 0);
 
     // Copy and move deleted: every Animal holds `Grid& grid_` bound to this
     // Simulation's `grid_` member, and C++ references cannot be rebound.
@@ -110,6 +126,13 @@ class Simulation {
     void interact_phase();
     void end_of_tick();
 
+    /// Fire stdout summary + optional CSV row + optional visualisation
+    /// delay for the given simulation tick. Shared entry point for both
+    /// the in-loop interval prints and the post-loop final emit; keeps
+    /// the aggregation call (Statistics::aggregate) out of the hot path
+    /// of every tick.
+    void emit(int tick);
+
     Grid grid_;
     Rng& rng_;
     std::vector<std::shared_ptr<Animal>> animals_;
@@ -119,4 +142,9 @@ class Simulation {
     /// and newborns do not act on the tick they were conceived in.
     std::vector<std::shared_ptr<Animal>> pending_births_;
     int print_interval_;
+    /// Nullable: only the 5-arg constructor assigns this. When null,
+    /// emit() prints to stdout but skips the CSV path.
+    CsvWriter* writer_ = nullptr;
+    /// Ms to sleep at the end of each emit; 0 skips the sleep branch.
+    int visualisation_delay_ms_ = 0;
 };

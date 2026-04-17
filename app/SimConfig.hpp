@@ -23,6 +23,10 @@ struct SimConfig {
     std::size_t pool_size = 10;
     int timesteps = 1000;
     int output_interval = 100;
+    /// Per-emit sleep in milliseconds, applied once per print interval so the
+    /// user can slow live monitoring to a readable pace (brief p.21 hint).
+    /// Default 0 skips the sleep entirely; tests and CI runs see no penalty.
+    int visualisation_delay_ms = 0;
     std::string output_file = "output.csv";
 };
 

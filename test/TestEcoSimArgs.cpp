@@ -47,6 +47,7 @@ TEST_CASE("SimConfig default values", "[args]") {
     CHECK(cfg.pool_size == 10);
     CHECK(cfg.timesteps == 1000);
     CHECK(cfg.output_interval == 100);
+    CHECK(cfg.visualisation_delay_ms == 0);
     CHECK(cfg.output_file == "output.csv");
 }
 
@@ -54,8 +55,8 @@ TEST_CASE("parse_args: no flags requests help", "[args]") {
     FakeArgv f({});
     bool show_help = false;
     (void)parse_args(f.argc(), f.argv(), show_help);
-    CHECK(show_help == true); 
-    // This is the bool used in app/EcoSim.cpp to dictate whether 
+    CHECK(show_help == true);
+    // This is the bool used in app/EcoSim.cpp to dictate whether
     // the std::cout the help message
 }
 
@@ -190,4 +191,50 @@ TEST_CASE("parse_args: flags may appear in any order", "[args]") {
     CHECK(cfg.timesteps == 500);
     CHECK(cfg.output_interval == 50);
     CHECK(cfg.output_file == "shuffled.csv");
+}
+
+// --- -d visualisation delay flag (brief §4 p.21 hint) -----------------------
+
+TEST_CASE("parse_args accepts -d and stores in visualisation_delay_ms", "[args][d-flag]") {
+    FakeArgv f({"-d", "500"});
+    bool show_help = false;
+    SimConfig cfg = parse_args(f.argc(), f.argv(), show_help);
+    CHECK(cfg.visualisation_delay_ms == 500);
+}
+
+TEST_CASE("parse_args defaults visualisation_delay_ms to 0 when -d omitted", "[args][d-flag]") {
+    FakeArgv f({"-r", "1"});
+    bool show_help = false;
+    SimConfig cfg = parse_args(f.argc(), f.argv(), show_help);
+    CHECK(cfg.visualisation_delay_ms == 0);
+}
+
+TEST_CASE("parse_args rejects negative -d", "[args][d-flag]") {
+    FakeArgv f({"-d", "-5"});
+    bool show_help = false;
+    CHECK_THROWS_AS(parse_args(f.argc(), f.argv(), show_help), std::invalid_argument);
+}
+
+TEST_CASE("parse_args rejects non-numeric -d", "[args][d-flag]") {
+    FakeArgv f({"-d", "abc"});
+    bool show_help = false;
+    CHECK_THROWS_AS(parse_args(f.argc(), f.argv(), show_help), std::invalid_argument);
+}
+
+TEST_CASE("parse_args rejects -d with no value", "[args][d-flag]") {
+    FakeArgv f({"-d"});
+    bool show_help = false;
+    CHECK_THROWS_AS(parse_args(f.argc(), f.argv(), show_help), std::invalid_argument);
+}
+
+TEST_CASE("print_help describes -d flag", "[args][print-help]") {
+    std::ostringstream oss;
+    print_help(oss);
+    CHECK_THAT(oss.str(), Catch::Matchers::ContainsSubstring("-d "));
+}
+
+TEST_CASE("print_help mentions outputs/section_4 in the -o line", "[args][print-help]") {
+    std::ostringstream oss;
+    print_help(oss);
+    CHECK_THAT(oss.str(), Catch::Matchers::ContainsSubstring("outputs/section_4"));
 }

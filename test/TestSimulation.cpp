@@ -1,11 +1,12 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
-
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <type_traits>
 
+#include "CsvWriter.hpp"
 #include "Genes.hpp"
 #include "Simulation.hpp"
 
@@ -317,8 +318,7 @@ TEST_CASE("add_rabbit still accepts Bush tiles", "[simulation][add-rabbit]") {
     REQUIRE(sim.population(Species::Rabbit) == 1);
 }
 
-TEST_CASE("Simulation::run prints Foxes count alongside Rabbits",
-          "[simulation][run][print]") {
+TEST_CASE("Simulation::run prints Foxes count alongside Rabbits", "[simulation][run][print]") {
     // Brief p.18 requires the fox population size at the bottom of
     // the print-out. Captures stdout for one tick with print_interval
     // = 1 to guarantee the print block fires.
@@ -336,4 +336,121 @@ TEST_CASE("Simulation::run prints Foxes count alongside Rabbits",
     const std::string out = oss.str();
     REQUIRE(out.find("Foxes: 1") != std::string::npos);
     REQUIRE(out.find("Rabbits: 1") != std::string::npos);
+}
+
+// ============================================================
+// §4 CSV output integration — CsvWriter threaded through
+// Simulation's 5-arg constructor over a std::stringstream so tests
+// never touch the filesystem.
+// ============================================================
+
+TEST_CASE("Simulation with CsvWriter emits header before any data rows",
+          "[simulation][csv-writer][integration]") {
+    // Header is written inside the 5-arg constructor so even before
+    // run() is called the captured stream holds exactly one line.
+    std::stringstream oss;
+    CsvWriter writer(oss);
+    Rng rng(42);
+    Grid grid(3, 3);
+    Simulation sim(std::move(grid), rng, writer, /*print_interval=*/1);
+
+    const std::string captured = oss.str();
+    REQUIRE(captured.substr(0, 5) == "time,");
+    // Exactly one newline at this point (header line terminator).
+    REQUIRE(std::count(captured.begin(), captured.end(), '\n') == 1);
+}
+
+TEST_CASE("Simulation::run with print_interval=1 writes header + timesteps+1 data rows",
+          "[simulation][csv-writer][integration]") {
+    // emit fires at i=0..timesteps-1 (before each tick) + once after
+    // the loop. Data-row count = timesteps+1. Header is 1 line on top.
+    std::stringstream oss;
+    CsvWriter writer(oss);
+    Rng rng(42);
+    Grid grid(3, 3);
+    Simulation sim(std::move(grid), rng, writer, /*print_interval=*/1);
+
+    std::ostringstream discard;
+    auto* old_buf = std::cout.rdbuf(discard.rdbuf());
+    sim.run(3);
+    std::cout.rdbuf(old_buf);
+
+    // oss.str() returns a temporary; calling it twice (once for begin,
+    // once for end) yields iterators into two different temporaries —
+    // undefined behaviour. Keep a local copy instead.
+    const std::string captured = oss.str();
+    const auto newline_count =
+        static_cast<std::size_t>(std::count(captured.begin(), captured.end(), '\n'));
+    REQUIRE(newline_count == 5);  // 1 header + 4 data rows (t=0,1,2,3)
+}
+
+TEST_CASE("First CSV data row begins with time=0", "[simulation][csv-writer][integration]") {
+    std::stringstream oss;
+    CsvWriter writer(oss);
+    Rng rng(42);
+    Grid grid(3, 3);
+    Simulation sim(std::move(grid), rng, writer, /*print_interval=*/1);
+
+    std::ostringstream discard;
+    auto* old_buf = std::cout.rdbuf(discard.rdbuf());
+    sim.run(5);
+    std::cout.rdbuf(old_buf);
+
+    // Header occupies bytes [0..first_nl]. First data row starts right after.
+    const std::string s = oss.str();
+    const std::size_t first_nl = s.find('\n');
+    REQUIRE(first_nl != std::string::npos);
+    const std::size_t second_nl = s.find('\n', first_nl + 1);
+    const std::string first_data_row = s.substr(first_nl + 1, second_nl - first_nl - 1);
+    REQUIRE(first_data_row.substr(0, 2) == "0,");
+}
+
+TEST_CASE("Last CSV data row begins with time=timesteps", "[simulation][csv-writer][integration]") {
+    std::stringstream oss;
+    CsvWriter writer(oss);
+    Rng rng(42);
+    Grid grid(3, 3);
+    Simulation sim(std::move(grid), rng, writer, /*print_interval=*/1);
+
+    std::ostringstream discard;
+    auto* old_buf = std::cout.rdbuf(discard.rdbuf());
+    sim.run(7);
+    std::cout.rdbuf(old_buf);
+
+    const std::string s = oss.str();
+    const std::size_t last_nl = s.rfind('\n');
+    REQUIRE(last_nl == s.size() - 1);  // file ends in newline
+    const std::size_t prev_nl = s.rfind('\n', last_nl - 1);
+    const std::string last_data_row = s.substr(prev_nl + 1, last_nl - prev_nl - 1);
+    REQUIRE(last_data_row.substr(0, 2) == "7,");
+}
+
+TEST_CASE("CSV population columns match Simulation::population at emit time",
+          "[simulation][csv-writer][integration]") {
+    // 2 rabbits + 1 fox seeded; run(0) triggers only the post-loop
+    // emit at tick=0, which is the initial state.
+    std::stringstream oss;
+    CsvWriter writer(oss);
+    Rng rng(42);
+    Grid grid(5, 5);
+    Simulation sim(std::move(grid), rng, writer, /*print_interval=*/1);
+    sim.add_rabbit(coords(1, 1), make_test_genes());
+    sim.add_rabbit(coords(2, 2), make_test_genes());
+    sim.add_fox(coords(3, 3), make_test_genes());
+
+    std::ostringstream discard;
+    auto* old_buf = std::cout.rdbuf(discard.rdbuf());
+    sim.run(0);
+    std::cout.rdbuf(old_buf);
+
+    // After run(0) the stream has header + 1 data row.
+    const std::string s = oss.str();
+    const std::size_t hdr_end = s.find('\n');
+    const std::size_t data_end = s.find('\n', hdr_end + 1);
+    const std::string data = s.substr(hdr_end + 1, data_end - hdr_end - 1);
+
+    // Spot-check: the row contains the rabbit population "2" between
+    // commas and the fox population "1" between commas.
+    REQUIRE(data.find(", 2,") != std::string::npos);
+    REQUIRE(data.find(", 1,") != std::string::npos);
 }

@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <random>
 #include <vector>
 
+#include "CsvWriter.hpp"
 #include "Fox.hpp"
 #include "Genes.hpp"
 #include "Grid.hpp"
@@ -91,7 +94,18 @@ int main(int argc, char** argv) {
             fox_positions.push_back(grid.getRandomValidTile(Fox::kBlockedTiles, rng));
         }
 
-        Simulation sim(std::move(grid), rng, cfg.output_interval);
+        const std::filesystem::path out_dir = "outputs/section_4";
+        std::filesystem::create_directories(out_dir);
+        const std::filesystem::path out_path = out_dir / cfg.output_file;
+        std::ofstream out_file(out_path);
+        if (!out_file) {
+            std::cerr << "Error: could not open " << out_path << " for writing\n";
+            return 1;
+        }
+        CsvWriter writer(out_file);
+
+        Simulation sim(std::move(grid), rng, writer, cfg.output_interval,
+                       cfg.visualisation_delay_ms);
 
         // Draw genes into a named variable before the call so the
         // evaluation order of the two RNG-consuming draws (genes here,
@@ -108,7 +122,7 @@ int main(int argc, char** argv) {
 
         sim.run(cfg.timesteps);
     } catch (const std::exception& e) {
-        std::cerr << "Error setting up grid: " << e.what() << "\n";
+        std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }
 
