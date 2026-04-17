@@ -4,9 +4,12 @@
 #include <cmath>      // std::lround
 #include <random>     // std::normal_distribution
 
-Animal::Animal(Grid& grid, ThreadLocalRng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
-               const Genes& genes, coords pos, float energy, float thirst, float libido,
-               int wait_time)
+#include "Fox.hpp"
+#include "Rabbit.hpp"
+
+Animal::Animal(Grid& grid, ThreadLocalRng& rng,
+               std::vector<std::shared_ptr<Animal>>& pending_births, const Genes& genes, coords pos,
+               float energy, float thirst, float libido, int wait_time)
     : grid_(grid),
       rng_(rng),
       pending_births_(pending_births),
@@ -292,6 +295,59 @@ void Animal::interact_libidinous() {
 
     const Genes child_genes = Animal::inherit_from(genes_, mate->genes(), rng_);
     pending_births_.push_back(make_offspring(child_genes, pos_));
+}
+
+AnimalData Animal::to_data() const {
+    AnimalData d{};
+    d.species = static_cast<int>(species());
+    d.x = pos_.first;
+    d.y = pos_.second;
+    d.energy = energy_;
+    d.thirst = thirst_;
+    d.libido = libido_;
+    d.wait_time = wait_time_;
+    d.state = static_cast<int>(state_.load(std::memory_order_relaxed));
+    d.mated_this_tick = mated_this_tick_ ? 1 : 0;
+    d.target_present = target_.has_value() ? 1 : 0;
+    d.target_x = target_.has_value() ? target_->first : 0;
+    d.target_y = target_.has_value() ? target_->second : 0;
+    // Gene field order: action_delay, energy_threshold, thirst_threshold,
+    // libido_threshold, libido_change_per_tick, restlessness.
+    d.genes[0] = genes_.action_delay;
+    d.genes[1] = genes_.energy_threshold;
+    d.genes[2] = genes_.thirst_threshold;
+    d.genes[3] = genes_.libido_threshold;
+    d.genes[4] = genes_.libido_change_per_tick;
+    d.genes[5] = genes_.restlessness;
+    return d;
+}
+
+std::shared_ptr<Animal> Animal::from_data(const AnimalData& d, Grid& grid, ThreadLocalRng& rng,
+                                          std::vector<std::shared_ptr<Animal>>& pending_births) {
+    Genes genes{};
+    genes.action_delay = d.genes[0];
+    genes.energy_threshold = d.genes[1];
+    genes.thirst_threshold = d.genes[2];
+    genes.libido_threshold = d.genes[3];
+    genes.libido_change_per_tick = d.genes[4];
+    genes.restlessness = d.genes[5];
+
+    const coords pos{d.x, d.y};
+    std::shared_ptr<Animal> animal;
+    if (static_cast<Species>(d.species) == Species::Rabbit) {
+        animal = std::make_shared<Rabbit>(grid, rng, pending_births, genes, pos, d.energy, d.thirst,
+                                          d.libido, d.wait_time);
+    } else {
+        animal = std::make_shared<Fox>(grid, rng, pending_births, genes, pos, d.energy, d.thirst,
+                                       d.libido, d.wait_time);
+    }
+    // Restore transient state not covered by the constructor.
+    animal->state_.store(static_cast<State>(d.state), std::memory_order_relaxed);
+    animal->mated_this_tick_ = (d.mated_this_tick != 0);
+    if (d.target_present != 0) {
+        animal->target_ = coords{d.target_x, d.target_y};
+    }
+    return animal;
 }
 
 Genes Animal::inherit_from(const Genes& mother, const Genes& father, ThreadLocalRng& rng) {

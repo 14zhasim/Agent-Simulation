@@ -28,6 +28,10 @@ class Grid {
    public:
     Grid(size_t x, size_t y, int regrow_delay = 1000);
 
+    /// Grid dimensions; used by DistributedSimulation to compute sub-domain bounds.
+    [[nodiscard]] std::size_t width() const { return size_x; }
+    [[nodiscard]] std::size_t height() const { return size_y; }
+
     // Utility methods
     /**
      * @brief Return the land type at a given coordinate

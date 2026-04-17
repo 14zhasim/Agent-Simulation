@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include "AnimalData.hpp"
 #include "Genes.hpp"
 #include "Grid.hpp"   // for coords, LandType, Grid
 #include "utils.hpp"  // for Rng, Species
@@ -166,6 +167,21 @@ class Animal {
      * @param rng    Master RNG; one draw per field, in field order.
      */
     static Genes inherit_from(const Genes& mother, const Genes& father, ThreadLocalRng& rng);
+
+    /**
+     * @brief Serialise all transient and heritable state into an AnimalData POD (brief §5.3).
+     * The inverse of from_data; gene field order matches the Genes struct declaration.
+     */
+    [[nodiscard]] AnimalData to_data() const;
+
+    /**
+     * @brief Reconstruct an Animal from serialised AnimalData (brief §5.3).
+     * Constructs a Rabbit or Fox based on data.species, injects DI references,
+     * then restores transient state (state_, mated_this_tick_, target_).
+     */
+    static std::shared_ptr<Animal> from_data(const AnimalData& data, Grid& grid,
+                                             ThreadLocalRng& rng,
+                                             std::vector<std::shared_ptr<Animal>>& pending_births);
 
    protected:
     /**

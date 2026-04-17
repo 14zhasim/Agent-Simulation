@@ -61,13 +61,10 @@ class Simulation {
     Simulation(Simulation&&) = delete;
     Simulation& operator=(Simulation&&) = delete;
 
-    // Defaulted destructor declared explicitly: the rule of five says that
-    // a class declaring any of the copy/move operations should also make
-    // its destructor intent explicit (cppcoreguidelines-special-member-
-    // functions). The default is fine here: grid_ is a value member,
-    // animals_ is a value vector of shared_ptrs, rng_ is a non-owning
-    // reference; all three clean themselves up without extra work.
-    ~Simulation() = default;
+    // Virtual destructor: DistributedSimulation inherits Simulation and may be
+    // held through a base pointer; without a virtual dtor, deleting through
+    // Simulation* would be undefined behaviour.
+    virtual ~Simulation() = default;
 
     /**
      * @brief Spawn a rabbit at `pos` with the given seed Genes. Draws
@@ -136,21 +133,21 @@ class Simulation {
     void seek_phase_for_testing() { seek_phase(); }
     void move_phase_for_testing() { move_phase(); }
 
-   private:
+   protected:
     /// One full tick: world-level grass regrowth step, then five animal stages.
-    void tick();
+    /// Virtual so DistributedSimulation can insert MPI communication steps.
+    virtual void tick();
+
+    /// Fire stdout summary + optional CSV row + optional visualisation
+    /// delay. Virtual so DistributedSimulation can reduce stats across
+    /// ranks before writing output (only rank 0 writes).
+    virtual void emit(int tick_num);
+
     void passive_phase();
     void seek_phase();
     void move_phase();
     void interact_phase();
     void end_of_tick();
-
-    /// Fire stdout summary + optional CSV row + optional visualisation
-    /// delay for the given simulation tick. Shared entry point for both
-    /// the in-loop interval prints and the post-loop final emit; keeps
-    /// the aggregation call (Statistics::aggregate) out of the hot path
-    /// of every tick.
-    void emit(int tick);
 
     Grid grid_;
     Rng& rng_;                    ///< Master RNG, owned by caller.
@@ -168,6 +165,7 @@ class Simulation {
     /// Ms to sleep at the end of each emit; 0 skips the sleep branch.
     int visualisation_delay_ms_ = 0;
 
+   private:
     /// Per-phase wall-time totals accumulated across the whole run.
     /// Printed once at end-of-run by run() so the user can see the
     /// parallel speedup breakdown per phase (brief §5.1).

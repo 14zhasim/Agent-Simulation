@@ -58,5 +58,10 @@ Checks: >-
   -google-readability-todo,
   -readability-function-cognitive-complexity,
   -cppcoreguidelines-pro-type-static-cast-downcast
+# - cppcoreguidelines-pro-bounds-constant-array-index: DistributedSimulation::emit and
+#   Statistics::aggregate_raw loop over the 6-element trait arrays (SpeciesRawStats::sum /
+#   sum_sq) with a range variable. The bounds are fixed by the array size; unrolling 12
+#   explicit accesses would add no safety benefit and harm readability.
+  -cppcoreguidelines-pro-bounds-constant-array-index
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*'

@@ -73,4 +73,33 @@ SpeciesStats aggregate(const std::vector<std::shared_ptr<Animal>>& animals, Spec
     return stats;
 }
 
+SpeciesRawStats aggregate_raw(const std::vector<std::shared_ptr<Animal>>& animals,
+                              Species species) {
+    SpeciesRawStats raw{};
+    for (const auto& a : animals) {
+        if (a->species() != species) {
+            continue;
+        }
+        const Genes& g = a->genes();
+        // Trait order: action_delay[0], libido_change_per_tick[1],
+        // thirst_threshold[2], energy_threshold[3], libido_threshold[4], restlessness[5].
+        raw.sum[0] += g.action_delay;
+        raw.sum[1] += g.libido_change_per_tick;
+        raw.sum[2] += g.thirst_threshold;
+        raw.sum[3] += g.energy_threshold;
+        raw.sum[4] += g.libido_threshold;
+        raw.sum[5] += g.restlessness;
+
+        raw.sum_sq[0] += g.action_delay * g.action_delay;
+        raw.sum_sq[1] += g.libido_change_per_tick * g.libido_change_per_tick;
+        raw.sum_sq[2] += g.thirst_threshold * g.thirst_threshold;
+        raw.sum_sq[3] += g.energy_threshold * g.energy_threshold;
+        raw.sum_sq[4] += g.libido_threshold * g.libido_threshold;
+        raw.sum_sq[5] += g.restlessness * g.restlessness;
+
+        ++raw.count;
+    }
+    return raw;
+}
+
 }  // namespace Statistics

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -12,7 +13,7 @@ class Animal;  // forward decl; Statistics.cpp includes Animal.hpp for ->genes()
  * @brief Mean and population standard deviation for one heritable trait.
  *
  * Population std-dev (divide by n), not sample std-dev (n-1): we are
- * describing the snapshot of the extant population at a tick, so n=1 
+ * describing the snapshot of the extant population at a tick, so n=1
  * leads to std=0 rather than NaN from the 0/0.
  */
 struct TraitStats {
@@ -34,6 +35,19 @@ struct SpeciesStats {
     TraitStats energy_threshold;
     TraitStats libido_threshold;
     TraitStats restlessness;
+};
+
+/**
+ * @brief Partial sums for one species, suitable for MPI_Reduce aggregation.
+ *
+ * Trait order mirrors SpeciesStats field order: action_delay,
+ * libido_change_per_tick, thirst_threshold, energy_threshold,
+ * libido_threshold, restlessness.
+ */
+struct SpeciesRawStats {
+    std::size_t count = 0;
+    std::array<float, 6> sum{};     ///< Per-trait sum across local animals.
+    std::array<float, 6> sum_sq{};  ///< Per-trait sum of squares across local animals.
 };
 
 namespace Statistics {
@@ -58,5 +72,16 @@ namespace Statistics {
  */
 [[nodiscard]] SpeciesStats aggregate(const std::vector<std::shared_ptr<Animal>>& animals,
                                      Species species);
+
+/**
+ * @brief Compute local partial sums for MPI reduction.
+ *
+ * Returns count, per-trait sum, and per-trait sum-of-squares for the
+ * requested species over the local animal container. Combine across ranks
+ * with MPI_SUM, then compute global mean = sum/count and
+ * stddev = sqrt(sum_sq/count - mean^2) on rank 0.
+ */
+[[nodiscard]] SpeciesRawStats aggregate_raw(const std::vector<std::shared_ptr<Animal>>& animals,
+                                            Species species);
 
 }  // namespace Statistics
