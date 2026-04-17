@@ -543,3 +543,164 @@ TEST_CASE("move does not mark Dead when post-move energy is still positive",
     REQUIRE(r.state() == Animal::State::Idle);
     REQUIRE(r.energy() > 0.0F);
 }
+
+// --- Animal::inherit_from (brief §2.4.1) ------------------------------------
+
+namespace {
+/// Assert every Genes field lies inside its clamp range (brief §2.4.1
+/// "ensure animals are not born with properties that are not logical").
+/// Extracted out of the per-draw test loops so each test function stays
+/// a simple for-over-N call site; the helper itself is straight-line.
+void require_clamped(const Genes& g) {
+    REQUIRE(g.action_delay >= 0.5F);
+    REQUIRE(g.libido_change_per_tick >= 0.0001F);
+    REQUIRE(g.energy_threshold >= 0.0F);
+    REQUIRE(g.energy_threshold <= 1.0F);
+    REQUIRE(g.thirst_threshold >= 0.0F);
+    REQUIRE(g.thirst_threshold <= 1.0F);
+    REQUIRE(g.libido_threshold >= 0.0F);
+    REQUIRE(g.libido_threshold <= 1.0F);
+    REQUIRE(g.restlessness >= 0.0F);
+    REQUIRE(g.restlessness <= 1.0F);
+}
+}  // namespace
+
+TEST_CASE("inherit_from with identical parents returns values within clamped range",
+          "[animal][inherit-from]") {
+    // Parents sit at or near the clamp floors: action_delay=0.5 and
+    // libido_change_per_tick=0.0001. sigma is 0.2*mu so draws may go below
+    // the floor; the clamp must re-lift them. Thresholds + restlessness at
+    // 0.5 sit safely mid-range. 1000 draws catches any field that slips
+    // through a clamp.
+    Rng rng(42);
+    const Genes parent{/*action_delay=*/0.5F,
+                       /*energy_threshold=*/0.5F,
+                       /*thirst_threshold=*/0.5F,
+                       /*libido_threshold=*/0.5F,
+                       /*libido_change_per_tick=*/0.0001F,
+                       /*restlessness=*/0.5F};
+
+    for (int i = 0; i < 1000; ++i) {
+        require_clamped(Animal::inherit_from(parent, parent, rng));
+    }
+}
+
+TEST_CASE("inherit_from empirical means match (mother + father) / 2 across 10 000 draws",
+          "[animal][inherit-from]") {
+    // Sample size 10 000 keeps the sample mean's standard error far below
+    // the 3 % tolerance for every field. Parents are deliberately distinct
+    // per field so a bug mixing up mother and father would shift the
+    // sample mean outside tolerance.
+    Rng rng(42);
+    const Genes mother{/*action_delay=*/10.0F,
+                       /*energy_threshold=*/0.4F,
+                       /*thirst_threshold=*/0.7F,
+                       /*libido_threshold=*/0.5F,
+                       /*libido_change_per_tick=*/0.08F,
+                       /*restlessness=*/0.3F};
+    const Genes father{/*action_delay=*/20.0F,
+                       /*energy_threshold=*/0.6F,
+                       /*thirst_threshold=*/0.3F,
+                       /*libido_threshold=*/0.8F,
+                       /*libido_change_per_tick=*/0.12F,
+                       /*restlessness=*/0.5F};
+
+    double action_sum = 0;
+    double energy_sum = 0;
+    double thirst_sum = 0;
+    double libido_sum = 0;
+    double change_sum = 0;
+    double rest_sum = 0;
+    constexpr int kN = 10000;
+    for (int i = 0; i < kN; ++i) {
+        const Genes c = Animal::inherit_from(mother, father, rng);
+        action_sum += c.action_delay;
+        energy_sum += c.energy_threshold;
+        thirst_sum += c.thirst_threshold;
+        libido_sum += c.libido_threshold;
+        change_sum += c.libido_change_per_tick;
+        rest_sum += c.restlessness;
+    }
+
+    REQUIRE_THAT(static_cast<float>(action_sum / kN), WithinAbs(15.0F, 15.0F * 0.03F));
+    REQUIRE_THAT(static_cast<float>(energy_sum / kN), WithinAbs(0.5F, 0.5F * 0.03F));
+    REQUIRE_THAT(static_cast<float>(thirst_sum / kN), WithinAbs(0.5F, 0.5F * 0.03F));
+    REQUIRE_THAT(static_cast<float>(libido_sum / kN), WithinAbs(0.65F, 0.65F * 0.03F));
+    REQUIRE_THAT(static_cast<float>(change_sum / kN), WithinAbs(0.10F, 0.10F * 0.03F));
+    REQUIRE_THAT(static_cast<float>(rest_sum / kN), WithinAbs(0.4F, 0.4F * 0.03F));
+}
+
+TEST_CASE("inherit_from clamps action_delay to at least 0.5", "[animal][inherit-from][clamp]") {
+    // Parents at 0.1 and 0.2: mu = 0.15, sigma = 0.03. Without clamping,
+    // nearly every draw would be < 0.5F. With the clamp, every draw is
+    // >= 0.5F because mu + 3*sigma = 0.24 < 0.5.
+    Rng rng(42);
+    const Genes p1{0.1F, 0.5F, 0.5F, 0.5F, 0.08F, 0.5F};
+    const Genes p2{0.2F, 0.5F, 0.5F, 0.5F, 0.08F, 0.5F};
+
+    for (int i = 0; i < 1000; ++i) {
+        const Genes c = Animal::inherit_from(p1, p2, rng);
+        REQUIRE(c.action_delay >= 0.5F);
+    }
+}
+
+TEST_CASE("inherit_from clamps libido_change_per_tick to at least 0.0001",
+          "[animal][inherit-from][clamp]") {
+    // Parents at 0.00005 each: mu = 0.00005, sigma = 0.00001. Without
+    // clamping, nearly every draw would be < 0.0001F. With the clamp,
+    // every draw is >= 0.0001F.
+    Rng rng(42);
+    const Genes p{/*action_delay=*/5.0F,
+                  /*energy_threshold=*/0.5F,
+                  /*thirst_threshold=*/0.5F,
+                  /*libido_threshold=*/0.5F,
+                  /*libido_change_per_tick=*/0.00005F,
+                  /*restlessness=*/0.5F};
+
+    for (int i = 0; i < 1000; ++i) {
+        const Genes c = Animal::inherit_from(p, p, rng);
+        REQUIRE(c.libido_change_per_tick >= 0.0001F);
+    }
+}
+
+TEST_CASE("inherit_from clamps thresholds and restlessness to [0, 1]",
+          "[animal][inherit-from][clamp]") {
+    // Parents at 0.99 each: mu = 0.99, sigma = 0.198. Normal tail means
+    // a significant fraction of unclamped draws exceed 1.0F. The clamp
+    // must catch both ends on every field. require_clamped also checks
+    // the min-side clamps on action_delay / libido_change_per_tick; those
+    // are easy here (parents already above the floors) but the redundant
+    // coverage is harmless.
+    Rng rng(42);
+    const Genes p{/*action_delay=*/5.0F,
+                  /*energy_threshold=*/0.99F,
+                  /*thirst_threshold=*/0.99F,
+                  /*libido_threshold=*/0.99F,
+                  /*libido_change_per_tick=*/0.08F,
+                  /*restlessness=*/0.99F};
+
+    for (int i = 0; i < 1000; ++i) {
+        require_clamped(Animal::inherit_from(p, p, rng));
+    }
+}
+
+TEST_CASE("inherit_from is deterministic under a fixed RNG seed",
+          "[animal][inherit-from][determinism]") {
+    // Two separate Rng(42) instances must produce bit-identical child
+    // genes for any fixed parents. Pins reproducibility for downstream
+    // tests that depend on fixed-seed outputs.
+    Rng rng_a(42);
+    Rng rng_b(42);
+    const Genes p1{5.0F, 0.3F, 0.6F, 0.4F, 0.08F, 0.2F};
+    const Genes p2{7.0F, 0.5F, 0.4F, 0.6F, 0.10F, 0.4F};
+
+    const Genes c_a = Animal::inherit_from(p1, p2, rng_a);
+    const Genes c_b = Animal::inherit_from(p1, p2, rng_b);
+
+    REQUIRE(c_a.action_delay == c_b.action_delay);
+    REQUIRE(c_a.energy_threshold == c_b.energy_threshold);
+    REQUIRE(c_a.thirst_threshold == c_b.thirst_threshold);
+    REQUIRE(c_a.libido_threshold == c_b.libido_threshold);
+    REQUIRE(c_a.libido_change_per_tick == c_b.libido_change_per_tick);
+    REQUIRE(c_a.restlessness == c_b.restlessness);
+}
