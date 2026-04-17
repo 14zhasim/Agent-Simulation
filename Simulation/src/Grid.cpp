@@ -131,6 +131,16 @@ int Grid::getTotalRabbitsAt(coords location) const {
     return count;
 }
 
+int Grid::count_animals_at(coords pos, const Animal* target) const {
+    int count = 0;
+    for (const auto& w : cells[coordToIndex(pos)].occupants_) {
+        if (auto a = w.lock(); a && a.get() == target) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 int Grid::getTotalFoxesAt(coords location) const {
     // Mirrors getTotalRabbitsAt. Per brief p.16 these counters are the
     // print-step accessors. Dead-filtering is intentionally absent because

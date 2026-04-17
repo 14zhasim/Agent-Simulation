@@ -94,11 +94,17 @@ class Grid {
      */
     int getTotalFoxesAt(coords location) const;
 
+    /// Test-only: count occupants at `pos` whose locked pointer equals
+    /// `target`. Used by parallel-move tests to assert that the batched
+    /// relocation merge leaves each animal in exactly its expected cell;
+    /// not part of the brief's public API.
+    [[nodiscard]] int count_animals_at(coords pos, const Animal* target) const;
+
     /**
      * @brief Total number of live rabbits across the grid.
      *
-     * Sums `getTotalRabbitsAt` over every cell. Called at print 
-     * by Simulation::run. 
+     * Sums `getTotalRabbitsAt` over every cell. Called at print
+     * by Simulation::run.
      */
     [[nodiscard]] int getNumRabbits() const;
 
@@ -277,7 +283,7 @@ class Grid {
      * is Dead. Used by Fox::interact_hungry to obtain the prey
      * shared_ptr, by Fox::seek_hungry's predicate as an existence
      * check, and by Rabbit::transition_state for predator detection.
-     * Iteration follows `occupants_` insertion order so tests are 
+     * Iteration follows `occupants_` insertion order so tests are
      * reproducible because order is fixed.
      *
      * @param pos            Cell to inspect.

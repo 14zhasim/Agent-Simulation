@@ -204,3 +204,45 @@ TEST_CASE("seek_phase parallel matches serial target and state per animal", "[pa
         REQUIRE(a[i]->target() == b[i]->target());
     }
 }
+
+TEST_CASE("move_phase parallel relocations leave every animal in its new cell",
+          "[parallelism][move]") {
+    // After parallel move_phase, each living animal's weak_ptr must live
+    // in exactly the cell at its current position. The invariant is what
+    // the batched-relocation merge exists to preserve: the parallel-for
+    // body writes nothing to grid occupants, and the serial post-loop
+    // pass applies each relocation in order to a single-threaded grid.
+    const Genes g{/*action_delay=*/5.0F,
+                  /*energy_threshold=*/0.9F,
+                  /*thirst_threshold=*/0.9F,
+                  /*libido_threshold=*/0.5F,
+                  /*libido_change_per_tick=*/0.05F,
+                  /*restlessness=*/0.9F};
+    Rng master(2024);
+    Grid grid(20, 20, 5);
+    grid.placeNTiles(200, LandType::Grass, master);
+    Simulation sim(std::move(grid), master);
+    for (int i = 0; i < 30; ++i) {
+        coords p{(i * 3) % 20, (i * 5) % 20};
+        if (sim.grid().getLandTypeAt(p) != LandType::Water) {
+            sim.add_rabbit(p, g);
+        }
+    }
+    // Force every animal ready so move fires for all of them.
+    for (const auto& a : sim.animals_snapshot_for_testing()) {
+        while (!a->is_ready()) {
+            a->update();
+        }
+    }
+    sim.seek_phase_for_testing();
+    omp_set_num_threads(4);
+    sim.move_phase_for_testing();
+
+    for (const auto& a : sim.animals_snapshot_for_testing()) {
+        if (a->state() == Animal::State::Dead) {
+            continue;
+        }
+        const int count_at_pos = sim.grid().count_animals_at(a->position(), a.get());
+        REQUIRE(count_at_pos == 1);
+    }
+}
