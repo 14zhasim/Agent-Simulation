@@ -1,12 +1,15 @@
 #include "Animal.hpp"
 
 #include <algorithm>  // std::max, std::clamp
+#include <cmath>      // std::lround
 #include <random>     // std::normal_distribution
 
-Animal::Animal(Grid& grid, Rng& rng, const Genes& genes, coords pos, float energy, float thirst,
-               float libido, int wait_time)
+Animal::Animal(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
+               const Genes& genes, coords pos, float energy, float thirst, float libido,
+               int wait_time)
     : grid_(grid),
       rng_(rng),
+      pending_births_(pending_births),
       genes_(genes),
       pos_(pos),
       energy_(energy),
@@ -40,10 +43,8 @@ void Animal::transition_state() {
     // applies in the case of critical thresholds too (thirst takes precedence
     // over hunger)
     //
-    // Scope for this commit is the first four states only. The Libidinous
-    // branch (brief §2.4) is a new else-if between Hungry and
-    // Idle; rabbits override this method later to inject Scared above the
-    // whole chain (brief p.19).
+    // Rabbits override this method later to inject Scared above the whole
+    // chain (brief p.19).
 
     // Dead uses non-strict inequalities. Brief p.15: "energy falls to
     // zero or the thirst reaches 1.0", so the exact-boundary values count
@@ -66,6 +67,12 @@ void Animal::transition_state() {
     // the threshold does not count.
     if (energy_ < genes_.energy_threshold) {
         state_ = State::Hungry;
+        return;
+    }
+
+    // Libidinous (brief §2.4): triggers when libido is above its threshold.
+    if (libido_ > genes_.libido_threshold) {
+        state_ = State::Libidinous;
         return;
     }
 
@@ -151,6 +158,14 @@ void Animal::interact() {
             // action per brief p.19; Dead is a defensive no-op.
             break;
     }
+    // Brief p.12: "Once the wait time is zero, an action will be performed
+    // and the wait time will be reset to the action delay (converted to an
+    // integer)." Every non-Dead state acted this tick; Dead is skipped
+    // because its interact is a no-op. lround avoids the downward bias
+    // that static_cast<int> truncation would introduce over generations.
+    if (state_ != State::Dead) {
+        wait_time_ = static_cast<int>(std::lround(genes_.action_delay));
+    }
 }
 
 void Animal::seek_thirsty() {
@@ -204,11 +219,17 @@ void Animal::take_random_step() {
     pos_ = legal[pick(rng_)];
 }
 
+void Animal::apply_mating() {
+    energy_ -= 0.4F;
+    libido_ = 0.0F;
+    mated_this_tick_ = true;
+}
+
 Genes Animal::inherit_from(const Genes& mother, const Genes& father, Rng& rng) {
     // One Gaussian draw with mu = (m + f) / 2, sigma = 0.2 * mu (brief
     // §2.4.1). Brief literal: sigma is not wrapped in std::abs because
     // all six Genes fields are clamped to >= 0 at birth, so mu stays
-    // non-negative. 
+    // non-negative.
     auto gauss = [&rng](float m, float f) {
         const float mu = 0.5F * (m + f);
         const float sigma = 0.2F * mu;

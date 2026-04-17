@@ -31,6 +31,14 @@
 #   assertions trips the 25-point threshold on straight-line code. The
 #   metric is genuinely unsuitable for Catch2 test code; production code is
 #   unaffected because it does not use these macros.
+# - cppcoreguidelines-pro-type-static-cast-downcast: the mating path in
+#   Rabbit::interact_libidinous holds its partner through a shared_ptr<Animal>
+#   and must call apply_mating (protected on Animal) on the partner. C++'s
+#   protected-access rule blocks that call through Animal*, so the code
+#   casts to Rabbit* first. The cast is safe because
+#   Grid::find_libidinous_animal_at filters by Species::Rabbit, and using
+#   dynamic_cast here would add a runtime RTTI check per mating with no
+#   correctness benefit. Fox will need the same pattern once §3 lands.
 Checks: >-
   google-*,
   modernize-*,
@@ -48,6 +56,7 @@ Checks: >-
   -bugprone-easily-swappable-parameters,
   -modernize-pass-by-value,
   -google-readability-todo,
-  -readability-function-cognitive-complexity
+  -readability-function-cognitive-complexity,
+  -cppcoreguidelines-pro-type-static-cast-downcast
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*'

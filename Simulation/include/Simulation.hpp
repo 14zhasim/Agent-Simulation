@@ -100,5 +100,10 @@ class Simulation {
     Grid grid_;
     Rng& rng_;
     std::vector<std::shared_ptr<Animal>> animals_;
+    /// Buffered newborns produced during interact_phase. Merged into
+    /// animals_ at end_of_tick so iteration over animals_ during the
+    /// current tick is not invalidated (due to new animals being made)
+    /// and newborns do not act on the tick they were conceived in.
+    std::vector<std::shared_ptr<Animal>> pending_births_;
     int print_interval_;
 };

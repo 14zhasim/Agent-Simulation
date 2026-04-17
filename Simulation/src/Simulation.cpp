@@ -28,8 +28,8 @@ void Simulation::add_rabbit(coords pos, Genes genes) {
     std::uniform_int_distribution<int> wait_dist(0, action_delay_int);
     const int wait_time = wait_dist(rng_);
 
-    auto rabbit =
-        std::make_shared<Rabbit>(grid_, rng_, genes, pos, energy, thirst, libido, wait_time);
+    auto rabbit = std::make_shared<Rabbit>(grid_, rng_, pending_births_, genes, pos, energy, thirst,
+                                           libido, wait_time);
     animals_.push_back(rabbit);
     grid_.register_animal(pos, std::weak_ptr<Animal>(rabbit));
 }
@@ -63,10 +63,16 @@ void Simulation::tick() {
 }
 
 void Simulation::passive_phase() {
-    // Every animal updates its levels and wait_time every tick, including
-    // those that are not ready to act (brief p.12). Animal::update already
-    // marks Dead on starvation or dehydration; the end-of-tick sweep removes them.
+    // Clear the per-tick mating flag check before applying the passive
+    // update (brief §2.4). Folded into this single loop so the tick
+    // pays for one animal iteration rather than two.
+    //
+    // Then every animal updates its levels and wait_time every tick,
+    // including those that are not ready to act (brief p.12).
+    // Animal::update marks Dead on starvation or dehydration; the
+    // end-of-tick sweep removes them.
     for (const auto& a : animals_) {
+        a->clear_mated_flag();
         a->update();
     }
 }
@@ -116,4 +122,13 @@ void Simulation::end_of_tick() {
                                       return a->state() == Animal::State::Dead;
                                   }),
                    animals_.end());
+
+    // Merge newborns produced by interact_libidinous this tick (brief §2.4).
+    // Order matters: merge after the dead sweepp. Each newborn also registers with Grid's
+    // per-cell view so next tick's radius queries can find it.
+    for (const auto& newborn : pending_births_) {
+        animals_.push_back(newborn);
+        grid_.register_animal(newborn->position(), std::weak_ptr<Animal>(newborn));
+    }
+    pending_births_.clear();
 }

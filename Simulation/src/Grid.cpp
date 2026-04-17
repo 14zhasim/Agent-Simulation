@@ -258,20 +258,19 @@ void Grid::relocate_animal(coords old_pos, coords new_pos, std::weak_ptr<Animal>
     auto& old_occ = cells[coordToIndex(old_pos)].occupants_;
 
     // Drop the entry pointing at `self` from the old cell's occupants,
-    // plus any expired weak_ptrs we run into along the way (opportunistic
-    // pruning, bounds the per-cell view's long-term growth without a
-    // separate cleanup pass).
+    // plus any expired weak_ptrs we run into along the way (extra benefit:
+    // bounds the per-cell view's without a separate cleanup pass).
     //
-    // Identity check: weak_ptr has no operator==, so ensuring each animal
-    // is only pointed to by one cell is checking it has only 1 weak pointer:
-    // which is checking that the weak pointer created and the weak pointer in 
+    // Identity check: weak_ptr has no operator==, so ensure each animal
+    // is only pointed to by one cell by checking it has only 1 weak pointer:
+    // to do so, check that the weak pointer created and the weak pointer in
     // the animal's previous cell's vector container have the same control block i.e.
     // the 'same managed object' check with `!a.owner_before(b) &&
-    // !b.owner_before(a)`. owner_before is a strict ordering on the
+    // !b.owner_before(a)`. owner_before() is a strict ordering on the
     // weak_ptrs' control-block addresses; both calls returning false
     // means the addresses are equal, i.e. the weak_ptrs share a control
     // block and therefore refer to the same animal. Cheaper than
-    // `w.lock() == self.lock()`, which would atomically inc/decrease
+    // `w.lock() == self.lock()`, which would inc/decrease
     // the ref count on every comparison.
 
     // then, the weak pointer to the animal from the animal's previous
@@ -282,7 +281,7 @@ void Grid::relocate_animal(coords old_pos, coords new_pos, std::weak_ptr<Animal>
                                             (!w.owner_before(self) && !self.owner_before(w));
                                  }),
                   old_occ.end());
-    
+
     // add new weak pointer of that animal to its new grid cell's vector container of weak pointers
     cells[coordToIndex(new_pos)].occupants_.push_back(std::move(self));
 }
@@ -348,7 +347,31 @@ const std::vector<coords>& Grid::sense_offsets_for_radius(int r) {
     std::sort(offsets.begin(), offsets.end(), [](const coords& a, const coords& b) {
         return a.first * a.first + a.second * a.second < b.first * b.first + b.second * b.second;
     });
-    //adds sorted cells in search radius to cache and returns the cells ('offsets') itself
+    // adds sorted cells in search radius to cache and returns the cells ('offsets') itself
     auto [inserted, _] = cache.emplace(r, std::move(offsets));
     return inserted->second;
+}
+
+std::shared_ptr<Animal> Grid::find_libidinous_animal_at(coords pos, Species target_species,
+                                                        const Animal& exclude_self) const {
+    for (const auto& w : cells[coordToIndex(pos)].occupants_) {
+        auto a = w.lock();
+        if (!a) {
+            continue;  // expired weak_ptr
+        }
+        if (a.get() == &exclude_self) {
+            continue;  // self
+        }
+        if (a->species() != target_species) {
+            continue;  // wrong species
+        }
+        if (a->state() != Animal::State::Libidinous) {
+            continue;  // wrong state
+        }
+        if (a->mated_this_tick()) {
+            continue;  // already mated this tick
+        }
+        return a;
+    }
+    return nullptr;
 }

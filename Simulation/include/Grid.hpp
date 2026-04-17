@@ -16,6 +16,10 @@
 // Avoids a circular include with Animal.hpp, which already includes Grid.hpp.
 class Animal;
 
+// Forward declaration: find_libidinous_animal_at takes a Species parameter.
+// The .cpp file includes Animal.hpp (which brings utils.hpp) when it needs the enum values.
+enum struct Species;
+
 using coords = std::pair<int, int>;
 
 enum struct LandType { Ground, Water, Bush, Grass };  // end enum struct LandType
@@ -75,7 +79,7 @@ class Grid {
      *
      * Iterates the cell's occupants view, locks each weak_ptr, and counts
      * those whose species() reports Rabbit. Expired weak_ptrs (dead
-     * animals already erased from Simulation::animals_) are filtered out. 
+     * animals already erased from Simulation::animals_) are filtered out.
      *
      * @param location Cell whose rabbit count is requested.
      * @return Number of live rabbits currently registered at `location`.
@@ -210,6 +214,30 @@ class Grid {
      * @param self    Non-owning view of the animal being relocated.
      */
     void relocate_animal(coords old_pos, coords new_pos, std::weak_ptr<Animal> self);
+
+    /**
+     * @brief Find a same-species libidinous animal at `pos` that is eligible
+     * to mate this tick.
+     *
+     * Iterates the cell's occupants view, locks each weak_ptr, and applies
+     * five filters in order: expired view entry, identity match with
+     * `exclude_self`, species mismatch, not in the Libidinous state, or
+     * `mated_this_tick()` already true. Returns the first surviving match.
+     * Iteration follows `occupants_` insertion order, which is stable, so
+     * tests are reproducible.
+     *
+     * Returning `shared_ptr<Animal>` keeps the mate alive for the duration
+     * of the caller's interact body.
+     *
+     * @param pos            Cell to inspect.
+     * @param target_species Species the caller is looking for (own species).
+     * @param exclude_self   Reference to the caller so it does not match
+     *                       itself.
+     * @return First eligible mate, or nullptr if no candidate passes every
+     *         filter.
+     */
+    [[nodiscard]] std::shared_ptr<Animal> find_libidinous_animal_at(
+        coords pos, Species target_species, const Animal& exclude_self) const;
 
    private:
     // Grid parameters

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -27,8 +28,13 @@ class Animal {
     enum struct State { Idle, Hungry, Thirsty, Libidinous, Dead, Scared };
 
     /**
-     * @param grid      Grid reference; not owned. DI from Simulation.
-     * @param rng       Master RNG reference; not owned. DI from Simulation.
+     * @param grid          Grid reference; not owned. DI from Simulation.
+     * @param rng           Master RNG reference; not owned. DI from Simulation.
+     * @param pending_births Reference to Simulation's pending-births buffer.
+     *                      Newborns produced by interact_libidinous (§2.4)
+     *                      are pushed here for end-of-tick merge into
+     *                      animals_. Matches existing Grid& / Rng& DI
+     *                      pattern so Fox reuses unchanged.
      * @param genes     Inherited or seed values; fixed for life.
      * @param pos       Initial grid location.
      * @param energy    Initial energy level (brief p.20; caller randomises).
@@ -36,8 +42,8 @@ class Animal {
      * @param libido    Initial libido level.
      * @param wait_time Initial wait time in ticks.
      */
-    Animal(Grid& grid, Rng& rng, const Genes& genes, coords pos, float energy, float thirst,
-           float libido, int wait_time);
+    Animal(Grid& grid, Rng& rng, std::vector<std::shared_ptr<Animal>>& pending_births,
+           const Genes& genes, coords pos, float energy, float thirst, float libido, int wait_time);
 
     virtual ~Animal() = default;
 
@@ -98,6 +104,19 @@ class Animal {
     [[nodiscard]] float thirst() const { return thirst_; }
     [[nodiscard]] float libido() const { return libido_; }
     [[nodiscard]] int wait_time() const { return wait_time_; }
+
+    /**
+     * @brief Race guard for the interact-phase mating path (brief §2.4).
+     * Set by `apply_mating` on both partners at the moment of mating;
+     * cleared by `clear_mated_flag` at the top of every tick inside
+     * `Simulation::passive_phase`. Blocks a rabbit already mated this
+     * tick from mating again when the iteration reaches its partner.
+     */
+    [[nodiscard]] bool mated_this_tick() const { return mated_this_tick_; }
+
+    /// Clear the per-tick mating flag. Called once per animal at the top
+    /// of every tick by `Simulation::passive_phase` before `update()`.
+    void clear_mated_flag() { mated_this_tick_ = false; }
 
     // --- Pure-virtual species constants ---------------------------------
 
@@ -160,8 +179,8 @@ class Animal {
     /// centrally so every move hook inherits the debit.
     void move_idle();
 
-    /// Pick with uniform distribution from the legal moves of `pos_` 
-    /// (using `blocked_tiles()`) and assign one to `pos_`. 
+    /// Pick with uniform distribution from the legal moves of `pos_`
+    /// (using `blocked_tiles()`) and assign one to `pos_`.
     /// No-op (no operation) when no legal moves exist. Used by
     /// `move_*()' functions. Movement energy penalty applied in `Animal::move()`.
     void take_random_step();
@@ -196,6 +215,7 @@ class Animal {
     // DI references (not owned).
     Grid& grid_;
     Rng& rng_;
+    std::vector<std::shared_ptr<Animal>>& pending_births_;
 
     // Heritable.
     const Genes genes_;
@@ -208,8 +228,21 @@ class Animal {
     int wait_time_;
     State state_ = State::Idle;
 
-    /// Coordinate that the seek phase chose in a given tick, read by the move 
+    /// Race guard for the interact-phase mating path. Cleared at the top
+    /// of every tick by `Simulation::passive_phase`; set by `apply_mating`
+    /// on both partners inside `Rabbit::interact_libidinous`.
+    bool mated_this_tick_ = false;
+
+    /// Coordinate that the seek phase chose in a given tick, read by the move
     /// phase. Cleared at the top of `seek()` so a stale value cannot leak across
     /// state transitions.
     std::optional<coords> target_;
+
+    /**
+     * @brief Apply the brief §2.4 mating cost to this animal. Drains
+     * energy by 0.4, zeroes libido so the animal ceases to be libidinous, 
+     * and sets the per-tick race flag. Called on both partners inside 
+     * `Rabbit::interact_libidinous` and for Fox in the future
+     */
+    void apply_mating();
 };
