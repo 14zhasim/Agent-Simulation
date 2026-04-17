@@ -95,6 +95,21 @@ class Grid {
     int getTotalFoxesAt(coords location) const;
 
     /**
+     * @brief Total number of live rabbits across the grid.
+     *
+     * Sums `getTotalRabbitsAt` over every cell. Called at print 
+     * by Simulation::run. 
+     */
+    [[nodiscard]] int getNumRabbits() const;
+
+    /**
+     * @brief Total number of live foxes across the grid (brief p.18).
+     *
+     * Sums `getTotalFoxesAt` over every cell.
+     */
+    [[nodiscard]] int getNumFoxes() const;
+
+    /**
      * @brief Place a number of a desired tile randomly on the board
      *
      * @param nTiles The number of tiles to be placed
@@ -125,6 +140,21 @@ class Grid {
      * @throws runtime_error if there are no Ground tiles
      */
     coords getRandomGroundTile(std::mt19937& rand_gen);
+
+    /**
+     * @brief Uniform random pick from cells whose LandType is NOT in `blocked`.
+     *
+     * Species-agnostic: callers pass their species' blocked-tile list
+     * (`Rabbit::kBlockedTiles` = {Water}; `Fox::kBlockedTiles` =
+     * {Water, Bush}). Used at initial animal placement per brief p.20
+     * ("randomly placed on valid tiles").
+     *
+     * @param blocked  LandTypes forbidden to this species.
+     * @param rand_gen Master RNG.
+     * @return A valid-tile coord.
+     * @throws std::runtime_error if the grid contains no non-blocked cells.
+     */
+    coords getRandomValidTile(const std::vector<LandType>& blocked, std::mt19937& rand_gen);
 
     /**
      * @brief Search for the closest tile within a radius that satisfies a predicate.
@@ -238,6 +268,24 @@ class Grid {
      */
     [[nodiscard]] std::shared_ptr<Animal> find_libidinous_animal_at(
         coords pos, Species target_species, const Animal& exclude_self) const;
+
+    /**
+     * @brief Find the first alive animal of `target_species` at `pos`.
+     *
+     * Walks the cell's occupants view, locks each weak_ptr, and skips
+     * expired entries, wrong-species animals, and those whose state()
+     * is Dead. Used by Fox::interact_hungry to obtain the prey
+     * shared_ptr, by Fox::seek_hungry's predicate as an existence
+     * check, and by Rabbit::transition_state for predator detection.
+     * Iteration follows `occupants_` insertion order so tests are 
+     * reproducible because order is fixed.
+     *
+     * @param pos            Cell to inspect.
+     * @param target_species Species filter (Rabbit or Fox).
+     * @return Shared pointer to the first match, or nullptr.
+     */
+    [[nodiscard]] std::shared_ptr<Animal> find_alive_animal_at(coords pos,
+                                                               Species target_species) const;
 
    private:
     // Grid parameters

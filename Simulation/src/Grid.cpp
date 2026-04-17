@@ -30,6 +30,24 @@ void Grid::placeNTiles(size_t nTiles, LandType landType, std::mt19937& rand_gen)
     }
 };
 
+coords Grid::getRandomValidTile(const std::vector<LandType>& blocked, std::mt19937& rand_gen) {
+    // Collect every non-blocked cell index and pick one uniformly. A
+    // single linear scan each call avoids keeping a per-species
+    // running list in sync with setLandTypeAt.
+    std::vector<coords> valid;
+    valid.reserve(cells.size());
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        if (std::find(blocked.begin(), blocked.end(), cells[i].type) == blocked.end()) {
+            valid.emplace_back(static_cast<int>(i % size_x), static_cast<int>(i / size_x));
+        }
+    }
+    if (valid.empty()) {
+        throw std::runtime_error("No valid tiles for this species' blocked list");
+    }
+    std::uniform_int_distribution<std::size_t> pick(0, valid.size() - 1);
+    return valid[pick(rand_gen)];
+}
+
 coords Grid::getRandomGroundTile(std::mt19937& rand_gen) {
     if (std::none_of(cells.begin(), cells.end(),
                      [](const Cell& c) { return c.type == LandType::Ground; })) {
@@ -114,8 +132,36 @@ int Grid::getTotalRabbitsAt(coords location) const {
 }
 
 int Grid::getTotalFoxesAt(coords location) const {
-    // To be filled in
-    return 0;
+    // Mirrors getTotalRabbitsAt. Per brief p.16 these counters are the
+    // print-step accessors. Dead-filtering is intentionally absent because
+    // Dead animals are already removed from Simulation::animals_ by
+    // the end-of-tick sweep, so their weak_ptrs are expired by the
+    // time printGrid next fires.
+    int count = 0;
+    for (const auto& w : cells[coordToIndex(location)].occupants_) {
+        if (auto a = w.lock(); a && a->species() == Species::Fox) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int Grid::getNumRabbits() const {
+    int total = 0;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        total +=
+            getTotalRabbitsAt(coords(static_cast<int>(i % size_x), static_cast<int>(i / size_x)));
+    }
+    return total;
+}
+
+int Grid::getNumFoxes() const {
+    int total = 0;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        total +=
+            getTotalFoxesAt(coords(static_cast<int>(i % size_x), static_cast<int>(i / size_x)));
+    }
+    return total;
 }
 
 size_t Grid::coordToIndex(coords location) const {
@@ -350,6 +396,23 @@ const std::vector<coords>& Grid::sense_offsets_for_radius(int r) {
     // adds sorted cells in search radius to cache and returns the cells ('offsets') itself
     auto [inserted, _] = cache.emplace(r, std::move(offsets));
     return inserted->second;
+}
+
+std::shared_ptr<Animal> Grid::find_alive_animal_at(coords pos, Species target_species) const {
+    for (const auto& w : cells[coordToIndex(pos)].occupants_) {
+        auto a = w.lock();
+        if (!a) {
+            continue;  // expired weak_ptr
+        }
+        if (a->species() != target_species) {
+            continue;  // wrong species
+        }
+        if (a->state() == Animal::State::Dead) {
+            continue;  // Dead-filter
+        }
+        return a;
+    }
+    return nullptr;
 }
 
 std::shared_ptr<Animal> Grid::find_libidinous_animal_at(coords pos, Species target_species,
